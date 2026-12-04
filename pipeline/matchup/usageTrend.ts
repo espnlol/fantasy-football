@@ -43,13 +43,15 @@ export async function getUsageTrend(gsisId: string, team: string, season: number
   };
 }
 
+export const USAGE_TREND_LABEL = 'Usage trend (snap share)';
+
 /** Only meaningful once recent and season-long windows are actually different samples — skip in week 1-2. */
 export function usageTrendComponent(trend: UsageTrend | null): ScoreComponent | null {
   if (!trend || trend.totalGames < 3) return null;
   const percentile = trend.trend === 'up' ? 68 : trend.trend === 'down' ? 32 : 50;
   const verb = trend.trend === 'up' ? 'up' : trend.trend === 'down' ? 'down' : 'holding steady';
   return {
-    label: 'Usage trend (snap share)',
+    label: USAGE_TREND_LABEL,
     percentile,
     weight: 1,
     detail: `Snaps ${verb}: ${trend.recentAvgSnapPct}% over the last ${trend.recentGames} game(s) vs. ${trend.seasonAvgSnapPct}% on the season. A proxy for role change, not a report of one — see Methodology.`,

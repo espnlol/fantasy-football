@@ -2,8 +2,13 @@ import { Datasets } from '../lib/datasets';
 import { num } from '../lib/csv';
 import { normalizeTeam } from '../lib/teams';
 
+let dropbacksCache = new Map<number, Map<string, number>>();
+
 /** `${team}|${week}` -> that team's dropbacks (pass attempts + sacks taken) that week. */
 export async function teamDropbacksByWeek(season: number): Promise<Map<string, number>> {
+  const cached = dropbacksCache.get(season);
+  if (cached) return cached;
+
   const { rows } = await Datasets.playerStats();
   const map = new Map<string, number>();
   for (const row of rows) {
@@ -14,5 +19,10 @@ export async function teamDropbacksByWeek(season: number): Promise<Map<string, n
     const key = `${normalizeTeam(row.recent_team)}|${row.week}`;
     map.set(key, (map.get(key) ?? 0) + attempts + sacks);
   }
+  dropbacksCache.set(season, map);
   return map;
+}
+
+export function clearDropbacksCache(): void {
+  dropbacksCache = new Map();
 }

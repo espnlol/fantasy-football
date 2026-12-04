@@ -24,7 +24,13 @@ export interface PassRusherSummary {
   vsTierBreakdown: Record<string, TierBucket>;
 }
 
+let passRushCache = new Map<string, PassRusherSummary[]>();
+
 export async function passRushProductionForTeam(defTeam: string, season: number): Promise<PassRusherSummary[]> {
+  const cacheKey = `${normalizeTeam(defTeam)}|${season}`;
+  const cached = passRushCache.get(cacheKey);
+  if (cached) return cached;
+
   const [{ rows: defRows }, dropbacksByWeek, olineTiers] = await Promise.all([
     Datasets.advWeekDef(season),
     teamDropbacksByWeek(season),
@@ -94,5 +100,10 @@ export async function passRushProductionForTeam(defTeam: string, season: number)
   }
 
   summaries.sort((a, b) => b.totalPressureEvents - a.totalPressureEvents);
+  passRushCache.set(cacheKey, summaries);
   return summaries;
+}
+
+export function clearPassRushCache(): void {
+  passRushCache = new Map();
 }

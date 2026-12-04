@@ -141,6 +141,8 @@ export interface SnapLeader {
   games: number;
 }
 
+let snapLeaderCache = new Map<string, SnapLeader[]>();
+
 /**
  * Actual game participation (who really played) beats a scraped depth chart, which can be stale or wrong
  * between games. Used as the primary "who's the starter" signal wherever we need one.
@@ -153,6 +155,10 @@ export async function getTopSnapPlayers(
   topN: number,
 ): Promise<SnapLeader[]> {
   const wanted = new Set(Array.isArray(position) ? position : [position]);
+  const cacheKey = `${normalizeTeam(team)}|${season}|${[...wanted].sort().join(',')}|${snapField}|${topN}`;
+  const cached = snapLeaderCache.get(cacheKey);
+  if (cached) return cached;
+
   const { rows } = await Datasets.snapCounts(season);
   const byPlayer = new Map<string, SnapLeader>();
   for (const row of rows) {
@@ -171,7 +177,13 @@ export async function getTopSnapPlayers(
     entry.games += 1;
     byPlayer.set(row.pfr_player_id, entry);
   }
-  return [...byPlayer.values()].sort((a, b) => b.totalSnaps - a.totalSnaps).slice(0, topN);
+  const result = [...byPlayer.values()].sort((a, b) => b.totalSnaps - a.totalSnaps).slice(0, topN);
+  snapLeaderCache.set(cacheKey, result);
+  return result;
+}
+
+export function clearSnapLeaderCache(): void {
+  snapLeaderCache = new Map();
 }
 
 export async function getStartingQb(team: string, season: number): Promise<PlayerCandidate | null> {

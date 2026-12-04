@@ -8,3 +8,4 @@ npm-debug.log*
 *.tsbuildinfo
 pipeline/.cache
 public/data
+public/grid-data

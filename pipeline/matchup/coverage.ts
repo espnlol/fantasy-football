@@ -29,8 +29,14 @@ function passerRatingAllowed(att: number, comp: number, yards: number, td: numbe
   return Math.round((((a + b + c + d) / 6) * 100) * 10) / 10;
 }
 
+let coverageCache = new Map<string, CoverageSummary[]>();
+
 /** Every defender who logged coverage snaps for a team this season, aggregated from per-game PFR advanced-defense rows. */
 export async function coverageStatsForTeam(defTeam: string, season: number): Promise<CoverageSummary[]> {
+  const cacheKey = `${normalizeTeam(defTeam)}|${season}`;
+  const cached = coverageCache.get(cacheKey);
+  if (cached) return cached;
+
   const { rows } = await Datasets.advWeekDef(season);
   const byPlayer = new Map<string, CsvRow[]>();
   for (const row of rows) {
@@ -67,7 +73,12 @@ export async function coverageStatsForTeam(defTeam: string, season: number): Pro
   }
 
   summaries.sort((a, b) => b.targets - a.targets);
+  coverageCache.set(cacheKey, summaries);
   return summaries;
+}
+
+export function clearCoverageCache(): void {
+  coverageCache = new Map();
 }
 
 /**

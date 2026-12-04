@@ -125,12 +125,17 @@ export async function allowedSplitForTeam(team: string, season: number, position
   return map.get(normalizeTeam(team)) ?? null;
 }
 
+let recentAllowedCache = new Map<string, { games: number; pprPointsPerGame: number } | null>();
+
 export async function recentAllowed(
   team: string,
   season: number,
   position: TrackedPosition,
   lastN = 4,
 ): Promise<{ games: number; pprPointsPerGame: number } | null> {
+  const cacheKey = `${normalizeTeam(team)}|${season}|${position}|${lastN}`;
+  if (recentAllowedCache.has(cacheKey)) return recentAllowedCache.get(cacheKey)!;
+
   const { rows } = await Datasets.playerStats();
   const opp = normalizeTeam(team);
   const byWeek = new Map<number, number>();
@@ -142,11 +147,17 @@ export async function recentAllowed(
     byWeek.set(wk, (byWeek.get(wk) ?? 0) + (num(row, 'fantasy_points_ppr') ?? 0));
   }
   const weeks = [...byWeek.keys()].sort((a, b) => b - a).slice(0, lastN);
-  if (weeks.length === 0) return null;
+  if (weeks.length === 0) {
+    recentAllowedCache.set(cacheKey, null);
+    return null;
+  }
   const total = weeks.reduce((s, w) => s + (byWeek.get(w) ?? 0), 0);
-  return { games: weeks.length, pprPointsPerGame: round1(total / weeks.length) };
+  const result = { games: weeks.length, pprPointsPerGame: round1(total / weeks.length) };
+  recentAllowedCache.set(cacheKey, result);
+  return result;
 }
 
 export function clearAllowedCache(): void {
   allowedCache = new Map();
+  recentAllowedCache = new Map();
 }
