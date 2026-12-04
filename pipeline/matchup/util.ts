@@ -30,9 +30,11 @@ export interface ScoreComponent {
   sampleSize?: number;
   /** Set only on the one component a client can swap out for a specific opposing defender's own
    * numbers instead of the team-wide average — the grid's player-vs-player drill-down.
-   * 'oppAllowed' = the team pass/run defense rate vs this position; 'passRush' = the team's pass
-   * rush production. Omitted on every component that stays team-level (career history, caliber
-   * tier, O-line, QB). */
+   * 'oppAllowed' = WR/TE's team pass-defense-vs-position rate, swappable for a specific
+   * cornerback or LB/S coverage defender; 'passRush' = RB/QB's team pass rush production,
+   * swappable for a specific pass rusher. RB's run-defense and QB's pass-defense components are
+   * deliberately left untagged — both are team-wide blends with no single individual defender's
+   * stat to swap them for. */
   key?: 'oppAllowed' | 'passRush';
 }
 

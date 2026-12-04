@@ -69,7 +69,9 @@ export async function analyzeQb(
       weight: 3,
       detail: `${thisSeasonAllowed.perGame.pprPoints} fantasy pts/gm allowed to opposing QBs (${thisSeasonAllowed.tier}), ${thisSeasonAllowed.perGame.passYards} pass yd/gm, ${thisSeasonAllowed.perGame.passTd} pass TD/gm, over ${thisSeasonAllowed.games} game(s)`,
       sampleSize: thisSeasonAllowed.games,
-      key: 'oppAllowed',
+      // No key here deliberately: a QB's pass defense faced is a team-wide secondary+rush
+      // blend with no single individual stat to swap it for — the pass-rush component below
+      // is the one that does have an individual (a specific rusher) to drill into.
     });
   }
   if (lastSeasonAllowed) {

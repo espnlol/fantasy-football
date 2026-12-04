@@ -85,7 +85,9 @@ export async function analyzeRb(
       weight: 3,
       detail: `${thisSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to RBs (${thisSeasonAllowed.tier}), ${thisSeasonAllowed.perGame.rushYards} rush yd/gm, over ${thisSeasonAllowed.games} game(s)`,
       sampleSize: thisSeasonAllowed.games,
-      key: 'oppAllowed',
+      // No key here deliberately: this is a team-wide run-defense rate with no individual
+      // run-stopper stat to swap it for (unlike WR/TE's coverage defenders or the pass-rush
+      // component below, which the drill-down can swap for a specific player).
     });
   }
   if (lastSeasonAllowed) {
