@@ -85,6 +85,7 @@ export async function analyzeRb(
       weight: 3,
       detail: `${thisSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to RBs (${thisSeasonAllowed.tier}), ${thisSeasonAllowed.perGame.rushYards} rush yd/gm, over ${thisSeasonAllowed.games} game(s)`,
       sampleSize: thisSeasonAllowed.games,
+      key: 'oppAllowed',
     });
   }
   if (lastSeasonAllowed) {
@@ -125,6 +126,7 @@ export async function analyzeRb(
         percentile: pct,
         weight: 1.5,
         detail: `Top ${rated.length} rusher(s) average ${Math.round(avgRate * 10) / 10}% pressure rate this season (see breakdown vs ${myTier}-tier O-lines)`,
+        key: 'passRush',
       });
     }
   }

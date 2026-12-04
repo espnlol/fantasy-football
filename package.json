@@ -6,6 +6,7 @@
     "dev": "vite",
     "generate-data": "tsx pipeline/generate-data.ts",
     "generate-grid-data": "tsx pipeline/generate-grid-data.ts",
+    "generate-defense-data": "tsx pipeline/generate-defense-data.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host --port 4173",
     "typecheck": "tsc --noEmit && tsc --noEmit -p pipeline/tsconfig.json"

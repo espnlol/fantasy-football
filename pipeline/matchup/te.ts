@@ -67,6 +67,7 @@ export async function analyzeTe(
       weight: 3,
       detail: `${thisSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to TEs (${thisSeasonAllowed.tier}), ${thisSeasonAllowed.perGame.targets} tgt/gm, over ${thisSeasonAllowed.games} game(s)`,
       sampleSize: thisSeasonAllowed.games,
+      key: 'oppAllowed',
     });
   }
   if (lastSeasonAllowed) {

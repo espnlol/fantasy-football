@@ -28,6 +28,12 @@ export interface ScoreComponent {
   weight: number;
   detail: string;
   sampleSize?: number;
+  /** Set only on the one component a client can swap out for a specific opposing defender's own
+   * numbers instead of the team-wide average — the grid's player-vs-player drill-down.
+   * 'oppAllowed' = the team pass/run defense rate vs this position; 'passRush' = the team's pass
+   * rush production. Omitted on every component that stays team-level (career history, caliber
+   * tier, O-line, QB). */
+  key?: 'oppAllowed' | 'passRush';
 }
 
 export type Lean = 'Strong Start' | 'Start' | 'Flex' | 'Bench' | 'Avoid';

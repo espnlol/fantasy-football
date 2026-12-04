@@ -69,6 +69,7 @@ export async function analyzeQb(
       weight: 3,
       detail: `${thisSeasonAllowed.perGame.pprPoints} fantasy pts/gm allowed to opposing QBs (${thisSeasonAllowed.tier}), ${thisSeasonAllowed.perGame.passYards} pass yd/gm, ${thisSeasonAllowed.perGame.passTd} pass TD/gm, over ${thisSeasonAllowed.games} game(s)`,
       sampleSize: thisSeasonAllowed.games,
+      key: 'oppAllowed',
     });
   }
   if (lastSeasonAllowed) {
@@ -111,6 +112,7 @@ export async function analyzeQb(
         percentile: pct,
         weight: 2,
         detail: `Top ${rated.length} rusher(s) average ${Math.round(avgRate * 10) / 10}% pressure rate this season (see breakdown vs ${myTier}-tier O-lines) — the pressure this QB will face directly`,
+        key: 'passRush',
       });
     }
   }

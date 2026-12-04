@@ -66,6 +66,7 @@ export async function analyzeWr(
       weight: 3,
       detail: `${thisSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to WRs (${thisSeasonAllowed.tier}), ${thisSeasonAllowed.perGame.targets} tgt/gm, over ${thisSeasonAllowed.games} game(s)`,
       sampleSize: thisSeasonAllowed.games,
+      key: 'oppAllowed',
     });
   }
   if (lastSeasonAllowed) {

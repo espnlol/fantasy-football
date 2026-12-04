@@ -99,6 +99,16 @@ export async function topLinebackerSafetyCoverage(defTeam: string, season: numbe
   return mostUsedDefendersCoverage(defTeam, season, ['LB', 'S'], 3);
 }
 
+/** The fuller roster behind startingCornerbackCoverage/topLinebackerSafetyCoverage's top-3 —
+ * the full menu for the grid's "compare against a specific defender" drop-down. */
+export async function allCornerbacksForTeam(defTeam: string, season: number): Promise<CoverageSummary[]> {
+  return mostUsedDefendersCoverage(defTeam, season, 'CB', 8);
+}
+
+export async function allLinebackerSafetiesForTeam(defTeam: string, season: number): Promise<CoverageSummary[]> {
+  return mostUsedDefendersCoverage(defTeam, season, ['LB', 'S'], 8);
+}
+
 async function mostUsedDefendersCoverage(
   defTeam: string,
   season: number,
