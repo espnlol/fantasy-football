@@ -8,6 +8,7 @@
     "generate-grid-data": "tsx pipeline/generate-grid-data.ts",
     "generate-defense-data": "tsx pipeline/generate-defense-data.ts",
     "generate-player-data": "tsx pipeline/generate-player-data.ts",
+    "update-injuries": "tsx pipeline/update-injuries.ts",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host --port 4173",
     "typecheck": "tsc --noEmit && tsc --noEmit -p pipeline/tsconfig.json"

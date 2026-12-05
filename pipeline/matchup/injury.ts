@@ -10,9 +10,11 @@ export interface InjuryStatus {
   asOfWeek: number;
 }
 
-/** The official weekly report, not a Twitter/beat-reporter feed — see Methodology for why. */
-export async function getInjuryStatus(gsisId: string, season: number, week: number): Promise<InjuryStatus | null> {
-  const { rows } = await Datasets.injuries(season);
+/** The official weekly report, not a Twitter/beat-reporter feed — see Methodology for why.
+ * `force` bypasses the injuries dataset's cache (2hr TTL) for an on-demand refresh — see
+ * update-injuries.ts, which re-checks this without redoing the rest of the pipeline. */
+export async function getInjuryStatus(gsisId: string, season: number, week: number, force = false): Promise<InjuryStatus | null> {
+  const { rows } = await Datasets.injuries(season, force);
   const candidates = rows.filter((r) => r.gsis_id === gsisId && Number(r.week) <= week);
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => Number(b.week) - Number(a.week));

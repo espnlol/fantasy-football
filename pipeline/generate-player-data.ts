@@ -52,6 +52,11 @@ interface GameCard extends Omit<FullReport, 'recommendation'> {
   stadium: string | null;
   weather: GameWeather | null;
   injuryStatus: InjuryStatus | null;
+  /** recommendation before the injury component is applied (matchup components + usage trend,
+   * computed once) — not rendered anywhere; lets update-injuries.ts redo just the injury-adjusted
+   * recommendation/projections on a fresh injury check without rerunning the full per-game
+   * analysis (matchup components, comparison players, volatility, weather). */
+  baseRecommendation: CompositeResult;
   volatility: VolatilityRead;
   recommendation: CompositeResult;
   projections: ReturnType<typeof projectRealStats>;
@@ -86,8 +91,8 @@ async function buildPlayerEntry(
   const games: GameCard[] = [];
   for (const game of upcoming) {
     const report = await analyzeFor(player, game.opponent, season, game.week);
-    let recommendation = applyInjuryToResult(report.recommendation, injury);
-    if (usageTrend) recommendation = addComponent(recommendation, usageTrendComponent(usageTrend));
+    const baseRecommendation = usageTrend ? addComponent(report.recommendation, usageTrendComponent(usageTrend)) : report.recommendation;
+    const recommendation = applyInjuryToResult(baseRecommendation, injury);
 
     const comparisonPlayers = await comparisonPlayersVsOpponent(
       player.position as 'WR' | 'RB' | 'QB' | 'TE',
@@ -115,6 +120,7 @@ async function buildPlayerEntry(
       stadium: game.stadium,
       weather,
       injuryStatus: injury,
+      baseRecommendation,
       volatility,
       recommendation,
       projections: projectRealStats(player.position as 'WR' | 'RB' | 'QB' | 'TE', seasonGames, recommendation.score),
