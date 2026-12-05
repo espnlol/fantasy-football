@@ -1,11 +1,12 @@
 import { normalizeTeam } from '../lib/teams';
 import { currentSeason } from '../lib/datasets';
-import { playerVsOpponentHistory, summarizeHistory, GameLine, HistorySummary } from './history';
+import { playerVsOpponentHistory, divisionGameHistory, summarizeHistory, GameLine, HistorySummary } from './history';
 import { allowedSplitForTeam, recentAllowed, AllowedSplit } from './opponentAllowed';
 import { oLineTierForTeam, OlineTier } from './oline';
 import { passRushProductionForTeam, PassRusherSummary, TierBucket } from './passRush';
 import { getDefensiveCoordinator, DcInfo } from './coordinators';
 import { compositeLean, CompositeResult, ScoreComponent, allowedTierMatchupPhrase } from './util';
+import { isDivisionGame } from '../lib/divisions';
 
 export interface RusherVsMyTier {
   name: string;
@@ -115,6 +116,20 @@ export async function analyzeQb(
         weight: 2,
         detail: `Top ${rated.length} rusher(s) average ${Math.round(avgRate * 10) / 10}% pressure rate this season (see breakdown vs ${myTier}-tier O-lines) — the pressure this QB will face directly`,
         key: 'passRush',
+      });
+    }
+  }
+  if (isDivisionGame(myTeam, opp)) {
+    const divisionGames = await divisionGameHistory(gsisId, myTeam);
+    const divisionSummary = summarizeHistory(divisionGames);
+    if (divisionSummary.games > 0) {
+      const pct = Math.max(0, Math.min(100, 50 + (divisionSummary.avgPpr - 18) * 2.5));
+      components.push({
+        label: `${playerName} vs division rivals`,
+        percentile: pct,
+        weight: 1.5,
+        detail: `${divisionSummary.avgPpr} fantasy pts/gm across ${divisionSummary.games} game(s) vs all of ${myTeam}'s division rivals (not just ${opp}) — division familiarity is a real factor, this pools all of them for a real sample.`,
+        sampleSize: divisionSummary.games,
       });
     }
   }

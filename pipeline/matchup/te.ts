@@ -1,11 +1,12 @@
 import { getStartingQb } from '../lib/players';
 import { normalizeTeam } from '../lib/teams';
 import { currentSeason } from '../lib/datasets';
-import { playerVsOpponentHistory, summarizeHistory, GameLine, HistorySummary } from './history';
+import { playerVsOpponentHistory, divisionGameHistory, summarizeHistory, GameLine, HistorySummary } from './history';
 import { allowedSplitForTeam, recentAllowed, AllowedSplit } from './opponentAllowed';
 import { topLinebackerSafetyCoverage, CoverageSummary } from './coverage';
 import { getDefensiveCoordinator, DcInfo } from './coordinators';
 import { compositeLean, CompositeResult, ScoreComponent, allowedTierMatchupPhrase } from './util';
+import { isDivisionGame } from '../lib/divisions';
 
 export interface QbSection {
   name: string;
@@ -100,6 +101,20 @@ export async function analyzeTe(
       }`,
       sampleSize: qbSection.vsThisDefense.games,
     });
+  }
+  if (isDivisionGame(team, opp)) {
+    const divisionGames = await divisionGameHistory(gsisId, team);
+    const divisionSummary = summarizeHistory(divisionGames);
+    if (divisionSummary.games > 0) {
+      const pct = Math.max(0, Math.min(100, 50 + (divisionSummary.avgPpr - 9) * 4));
+      components.push({
+        label: `${playerName} vs division rivals`,
+        percentile: pct,
+        weight: 1.5,
+        detail: `${divisionSummary.avgPpr} PPR pts/gm across ${divisionSummary.games} game(s) vs all of ${team}'s division rivals (not just ${opp}) — division familiarity is a real factor, this pools all of them for a real sample.`,
+        sampleSize: divisionSummary.games,
+      });
+    }
   }
 
   return {
