@@ -101,13 +101,18 @@ export interface StatProjection {
   spread: number;
   slope: number;
   inverted?: boolean;
+  /** The player's typical (median-style) game at this projection — big games drag an average up,
+   * so this sits below `mid` for most players. `typicalRatio` = typical / unrounded mid, so the
+   * client can recompute it after a "Compare against" swap. */
+  typical?: number;
+  typicalRatio?: number;
 }
 
 // Counting stats in the tens/hundreds (yards, attempts, carries) read as fake-precise shown to two
 // decimal places ("189.08 yards") — round those to whole numbers. Low-count stats (TDs,
 // interceptions) keep one decimal, since whole-number rounding would collapse e.g. 0.4 and 0.6 INT
 // projections to the same "0".
-function roundStat(v: number): number {
+export function roundStat(v: number): number {
   return Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
 }
 
@@ -142,8 +147,8 @@ function clamp(v: number, lo: number, hi: number): number {
  * "Compare against" recompute uses the same number. */
 export const MATCHUP_SLOPE = 0.3;
 
-export function percentileToMultiplier(percentile: number): number {
-  return 1 + MATCHUP_SLOPE * ((clamp(percentile, 0, 100) - 50) / 50);
+export function percentileToMultiplier(percentile: number, slope = MATCHUP_SLOPE): number {
+  return 1 + slope * ((clamp(percentile, 0, 100) - 50) / 50);
 }
 
 /** `midBaseline`, when given, is used in place of `baseline` only for the mid/low/high math (e.g.
@@ -158,8 +163,9 @@ export function projectStat(
   spread = 0.15,
   midBaseline?: number,
   unit?: string,
+  slope = MATCHUP_SLOPE,
 ): StatProjection {
-  const mult = percentileToMultiplier(compositePct);
+  const mult = percentileToMultiplier(compositePct, slope);
   const mid = (midBaseline ?? baseline) * mult;
   const s = clamp(spread, 0.05, 0.3);
   // The matchup multiplier (0.7-1.3x) and the volatility spread can each push toward the same
@@ -201,6 +207,6 @@ export function projectStat(
     high,
     midBaseline: Math.round((midBaseline ?? baseline) * 1000) / 1000,
     spread: s,
-    slope: MATCHUP_SLOPE,
+    slope,
   };
 }

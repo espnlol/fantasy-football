@@ -13,7 +13,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { currentSeason, currentWeek, Datasets } from './lib/datasets';
 import { getInjuryStatus, applyInjuryToResult, InjuryStatus } from './matchup/injury';
-import { seasonGameLog, projectRealStats } from './matchup/realStats';
+import { seasonGameLog, projectRealStats, anytimeTdChance } from './matchup/realStats';
+import { MODEL } from './matchup/model';
+import { buildProjectionContext } from './matchup/projectionContext';
 import { CompositeResult } from './matchup/util';
 import { GameWeather } from './lib/weather';
 
@@ -21,6 +23,8 @@ const DATA_DIR = path.join(__dirname, '..', 'public', 'player-data');
 
 interface GameCardLike {
   week: number;
+  opponent: string;
+  anytimeTd?: unknown;
   weather: GameWeather | null;
   injuryStatus: InjuryStatus | null;
   baseRecommendation: CompositeResult;
@@ -45,6 +49,7 @@ async function main(): Promise<void> {
   const currentWk = currentWeek(games, season);
   console.log(`Refreshing injury statuses for the ${season} season (as of week ${currentWk})...`);
 
+  const projCtx = await buildProjectionContext(season);
   const files = fs.readdirSync(DATA_DIR).filter((f) => f.endsWith('.json') && f !== 'index.json');
   let checked = 0;
   let changed = 0;
@@ -78,7 +83,9 @@ async function main(): Promise<void> {
         game.recommendation = recommendation;
         // Keep the forecast-based passing/receiving adjustment the full pipeline applied — dropping
         // `weather` here silently undid it on every injury refresh.
-        game.projections = projectRealStats(entry.player.position, seasonGamesCache, recommendation.score, game.weather);
+        const modelOpts = { ctx: projCtx, params: MODEL, opponent: game.opponent };
+        game.projections = projectRealStats(entry.player.position, seasonGamesCache, recommendation.score, game.weather, modelOpts);
+        game.anytimeTd = anytimeTdChance(entry.player.position, seasonGamesCache, recommendation.score, modelOpts);
       }
     }
 

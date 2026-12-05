@@ -25,7 +25,9 @@ import { analyzeTe, TeMatchupReport } from './matchup/te';
 import { getInjuryStatus, applyInjuryToResult, InjuryStatus } from './matchup/injury';
 import { getUsageTrend, usageTrendComponent, UsageTrend } from './matchup/usageTrend';
 import { addComponent, CompositeResult } from './matchup/util';
-import { seasonGameLog, caliberMetric, projectRealStats } from './matchup/realStats';
+import { seasonGameLog, caliberMetric, projectRealStats, anytimeTdChance, AnytimeTd, recentAvg } from './matchup/realStats';
+import { MODEL, Pos, applyModelWeights } from './matchup/model';
+import { buildProjectionContext, peerMean, ProjectionContext } from './matchup/projectionContext';
 import { comparisonPlayersVsOpponent, ComparisonPlayer } from './matchup/comparisonPlayers';
 import { buildVolatilityContext, volatilityRead, VolatilityContext, VolatilityRead } from './matchup/volatility';
 
@@ -60,6 +62,8 @@ interface GameCard extends Omit<FullReport, 'recommendation'> {
   volatility: VolatilityRead;
   recommendation: CompositeResult;
   projections: ReturnType<typeof projectRealStats>;
+  /** WR/TE/RB: chance of scoring at least one TD. */
+  anytimeTd: AnytimeTd | null;
   comparisonPlayers: ComparisonPlayer[];
 }
 
@@ -68,6 +72,9 @@ interface PlayerEntry {
   depthChart: DepthSlot | null;
   /** On injured reserve but designated to return — only plays if activated this week. */
   designatedToReturn: boolean;
+  /** Set when the depth chart has him as the starter but his season numbers come mostly from a
+   * smaller role (a backup QB who just took over) — his projections will run low. */
+  newRole: string | null;
   upcomingGames: GameCard[];
 }
 
@@ -77,6 +84,7 @@ async function buildPlayerEntry(
   currentWk: number,
   depthChart: Map<string, Map<string, DepthSlot>>,
   volatilityCtx: VolatilityContext,
+  projCtx: ProjectionContext,
 ): Promise<PlayerEntry | null> {
   const upcoming = await upcomingGamesForTeam(player.team, season, MAX_UPCOMING_GAMES);
   if (upcoming.length === 0) return null;
@@ -95,8 +103,11 @@ async function buildPlayerEntry(
   const games: GameCard[] = [];
   for (const game of upcoming) {
     const report = await analyzeFor(player, game.opponent, season, game.week);
-    const baseRecommendation = usageTrend ? addComponent(report.recommendation, usageTrendComponent(usageTrend)) : report.recommendation;
+    const pos = player.position as Pos;
+    const withUsage = usageTrend ? addComponent(report.recommendation, usageTrendComponent(usageTrend)) : report.recommendation;
+    const baseRecommendation = applyModelWeights(withUsage, pos, MODEL, projCtx.defense[pos].has(game.opponent));
     const recommendation = applyInjuryToResult(baseRecommendation, injury);
+    const modelOpts = { ctx: projCtx, params: MODEL, opponent: game.opponent };
 
     const comparisonPlayers = await comparisonPlayersVsOpponent(
       player.position as 'WR' | 'RB' | 'QB' | 'TE',
@@ -127,19 +138,33 @@ async function buildPlayerEntry(
       baseRecommendation,
       volatility,
       recommendation,
-      projections: projectRealStats(player.position as 'WR' | 'RB' | 'QB' | 'TE', seasonGames, recommendation.score, weather),
+      projections: projectRealStats(pos, seasonGames, recommendation.score, weather, modelOpts),
+      anytimeTd: anytimeTdChance(pos, seasonGames, recommendation.score, modelOpts),
       comparisonPlayers,
     });
   }
 
   const depthSlot = depthChart.get(normalizeTeam(player.team))?.get(player.gsisId) ?? null;
+  const newRole = depthSlot && depthSlot.rank === 1 ? newRoleNote(player.position as Pos, seasonGames, projCtx) : null;
 
   return {
     player: { gsisId: player.gsisId, name: player.name, position: player.position, team: player.team },
     depthChart: depthSlot,
     designatedToReturn: player.designatedToReturn,
+    newRole,
     upcomingGames: games,
   };
+}
+
+/** A depth-chart starter whose own volume is under half a typical regular's at the position. */
+function newRoleNote(pos: Pos, games: Awaited<ReturnType<typeof seasonGameLog>>, ctx: ProjectionContext): string | null {
+  const vol = pos === 'QB' ? { label: 'pass attempts', pick: (g: (typeof games)[number]) => g.statline.attempts }
+    : pos === 'RB' ? { label: 'carries', pick: (g: (typeof games)[number]) => g.statline.carries }
+    : { label: 'targets', pick: (g: (typeof games)[number]) => g.statline.targets };
+  const mine = recentAvg(games, vol.pick);
+  const typical = peerMean(ctx, pos, `vol|${vol.label}`, (g) => recentAvg(g, vol.pick));
+  if (typical <= 0 || mine >= typical * 0.5) return null;
+  return `Listed as the starter, but averaging ${mine} ${vol.label}/gm vs ~${Math.round(typical)} for a regular ${pos} — these numbers come from a smaller role and will run low.`;
 }
 
 async function main(): Promise<void> {
@@ -152,6 +177,7 @@ async function main(): Promise<void> {
 
   const depthChart = await offenseDepthChart(season);
   const volatilityCtx = await buildVolatilityContext(season);
+  const projCtx = await buildProjectionContext(season);
   const players = await listActiveRosterPlayers(season, TRACKED_POSITIONS);
   const teams = [...new Set(players.map((p) => normalizeTeam(p.team)))].sort();
   console.log(`${players.length} players, ${teams.length} teams.`);
@@ -163,7 +189,7 @@ async function main(): Promise<void> {
   for (const [i, player] of players.entries()) {
     process.stdout.write(`\r[${i + 1}/${players.length}] ${player.name.padEnd(28)}`);
     try {
-      const entry = await buildPlayerEntry(player, season, currentWk, depthChart, volatilityCtx);
+      const entry = await buildPlayerEntry(player, season, currentWk, depthChart, volatilityCtx, projCtx);
       if (!entry) {
         excluded++;
         continue;

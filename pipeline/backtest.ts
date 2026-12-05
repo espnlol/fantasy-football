@@ -29,8 +29,23 @@ import { analyzeQb } from './matchup/qb';
 import { analyzeTe } from './matchup/te';
 import { getInjuryStatus, applyInjuryToResult } from './matchup/injury';
 import { getUsageTrend, usageTrendComponent } from './matchup/usageTrend';
-import { addComponent, CompositeResult, ScoreComponent } from './matchup/util';
-import { seasonGameLog, projectRealStats } from './matchup/realStats';
+import { addComponent, CompositeResult } from './matchup/util';
+import { seasonGameLog, projectRealStats, anytimeTdChance } from './matchup/realStats';
+import { LEGACY_MODEL, MODEL, TUNED_BASE, ModelParams, applyModelWeights, componentKind, isRegular } from './matchup/model';
+import { buildProjectionContext } from './matchup/projectionContext';
+
+/** Model settings scored side by side on the same player-games. LEGACY = before the backtest. */
+const VARIANTS: ModelParams[] = [
+  LEGACY_MODEL,
+  { ...TUNED_BASE, name: 'tuned' },
+  { ...TUNED_BASE, name: 'tuned+defense', defenseStrength: 0.5 },
+  { ...TUNED_BASE, name: 'tuned+defense(full)', defenseStrength: 1 },
+  { ...TUNED_BASE, name: 'tuned+defense(replaces fantasy-pts defense)', defenseStrength: 0.5, defenseReplacesOppThis: true },
+  { ...TUNED_BASE, name: 'tuned+volume', volumeRecYards: true },
+  { ...TUNED_BASE, name: 'tuned+defense+volume', defenseStrength: 0.5, volumeRecYards: true },
+  { ...TUNED_BASE, name: 'tuned+defense(replaces)+volume', defenseStrength: 0.5, volumeRecYards: true, defenseReplacesOppThis: true },
+  MODEL,
+];
 
 type Pos = 'WR' | 'RB' | 'QB' | 'TE';
 const TRACKED: Pos[] = ['WR', 'RB', 'QB', 'TE'];
@@ -87,18 +102,6 @@ function clearAllCaches(): void {
   clearDepthChartCache();
 }
 
-function componentKind(c: ScoreComponent): string {
-  const l = c.label;
-  if (/^Injury status/.test(l)) return 'injury';
-  if (/^Usage trend/.test(l)) return 'usage';
-  if (/O-line/.test(l)) return 'oline';
-  if (/pass rush production/.test(l)) return 'passRush';
-  if (/defense vs (WR|TE|RB|QB) — this season$/.test(l)) return 'oppThis';
-  if (/defense vs (WR|TE|RB|QB) — last season$/.test(l)) return 'oppLast';
-  if (/ defense — career$/.test(l)) return 'qbCareer';
-  if (/ — career$/.test(l)) return 'ownCareer';
-  return `other:${l}`;
-}
 
 function analyze(pos: Pos, gsisId: string, name: string, team: string, opp: string, week: number) {
   if (pos === 'WR') return analyzeWr(gsisId, name, team, opp, SEASON, week);
@@ -118,6 +121,14 @@ function actualFromRow(row: Record<string, string>) {
     rushYards: n('rushing_yards'),
     rushTd: n('rushing_tds'),
     totalTd: n('rushing_tds') + n('receiving_tds'),
+    rzTargets: n('rz_targets'),
+    rzCarries: n('rz_carries'),
+    completions: n('completions'),
+    longestRec: n('longest_rec'),
+    longestRush: n('longest_rush'),
+    longestPass: n('longest_pass'),
+    rushRecYards: n('rushing_yards') + n('receiving_yards'),
+    passRushYards: n('passing_yards') + n('rushing_yards'),
     attempts: n('attempts'),
     passYards: n('passing_yards'),
     passTd: n('passing_tds'),
@@ -143,6 +154,7 @@ async function main(): Promise<void> {
     cutoffWeek = week;
     cutoffDate = weekGames.map((g) => g.gameday).sort()[0] ?? '9999-12-31';
     clearAllCaches();
+    const ctx = await buildProjectionContext(SEASON);
 
     const played = full.rows.filter(
       (r) => Number(r.season) === SEASON && Number(r.week) === week && TRACKED.includes(r.position as Pos),
@@ -163,6 +175,24 @@ async function main(): Promise<void> {
         const rec = applyInjuryToResult(base, injury);
         const projections = projectRealStats(pos, prior, rec.score, null);
         const own = report.ownHistoryVsOpponent.summary;
+        const hasDefense = ctx.defense[pos].has(opp);
+        const variants: Record<string, unknown> = {};
+        for (const v of VARIANTS) {
+          const vRec = applyInjuryToResult(applyModelWeights(base, pos, v, hasDefense), injury);
+          const opts = { ctx, params: v, opponent: opp };
+          const vProj = projectRealStats(pos, prior, vRec.score, null, opts);
+          variants[v.name] = {
+            score: vRec.score,
+            mid: Object.fromEntries(vProj.map((p) => [p.stat, p.mid])),
+            typical: Object.fromEntries(vProj.filter((p) => p.typical != null).map((p) => [p.stat, p.typical])),
+          };
+        }
+        const tdChance = Object.fromEntries(
+          (['rate', 'redZone', 'blend'] as const).map((m) => [m, anytimeTdChance(pos, prior, rec.score, { ctx, params: { ...MODEL, tdModel: m }, opponent: opp })?.pct ?? null]),
+        );
+        const game = weekGames.find((g) => normalizeTeam(g.home_team) === team || normalizeTeam(g.away_team) === team);
+        const home = game ? normalizeTeam(game.home_team) === team : null;
+        const rest = game ? Number(home ? game.home_rest : game.away_rest) || null : null;
         out.write(
           JSON.stringify({
             week,
@@ -177,6 +207,11 @@ async function main(): Promise<void> {
             components: rec.components.map((c) => ({ kind: componentKind(c), pct: c.percentile, weight: c.weight, n: c.sampleSize ?? null })),
             ownCareerVsOpp: { games: own.games, avgPpr: own.avgPpr },
             projections: projections.map((p) => ({ stat: p.stat, baseline: p.baseline, midBaseline: p.midBaseline, mid: p.mid, low: p.low, high: p.high, spread: p.spread })),
+            regular: isRegular(pos, prior),
+            home,
+            rest,
+            variants,
+            tdChance,
             prior: prior.map((g) => ({ week: g.week, ...g.statline, totalTd: g.statline.rushTd + g.statline.recTd, ppr: g.pprPoints })),
             actual: actualFromRow(row),
           }) + '\n',

@@ -19,6 +19,13 @@ export interface GameLine {
     passYards: number;
     passTd: number;
     interceptions: number;
+    /** Red-zone (inside the 20) targets / carries — only filled where seasonGameLog builds the line. */
+    rzTargets?: number;
+    rzCarries?: number;
+    completions?: number;
+    longestRec?: number;
+    longestRush?: number;
+    longestPass?: number;
   };
   pprPoints: number;
 }

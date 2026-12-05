@@ -54,6 +54,13 @@ interface WeeklyAgg {
   targets: number;
   receivingYards: number;
   receivingTds: number;
+  /** Targets / carries on plays snapped inside the opponent's 20 — the opportunities most TDs come from. */
+  rzTargets: number;
+  rzCarries: number;
+  /** Longest single play of the game, for the "longest reception / rush / completion" props. */
+  longestRec: number;
+  longestRush: number;
+  longestPass: number;
   fallbackName: string;
 }
 
@@ -86,6 +93,11 @@ async function aggregatePbpSeason(season: number, force: boolean): Promise<Map<s
         targets: 0,
         receivingYards: 0,
         receivingTds: 0,
+        rzTargets: 0,
+        rzCarries: 0,
+        longestRec: 0,
+        longestRush: 0,
+        longestPass: 0,
         fallbackName: '',
       };
       agg.set(key, row);
@@ -118,6 +130,8 @@ async function aggregatePbpSeason(season: number, force: boolean): Promise<Map<s
       const defteam = record.defteam;
 
       if (posteam && defteam && week) {
+        const yardline = Number(record.yardline_100);
+        const inRedZone = Number.isFinite(yardline) && yardline > 0 && yardline <= 20;
         if (record.passer_player_id) {
           const r = get(record.passer_player_id, posteam, defteam, week);
           r.fallbackName = record.passer_player_name || r.fallbackName;
@@ -125,6 +139,7 @@ async function aggregatePbpSeason(season: number, force: boolean): Promise<Map<s
           if (record.complete_pass === '1') {
             r.completions += 1;
             r.passingYards += Number(record.passing_yards) || 0;
+            r.longestPass = Math.max(r.longestPass, Number(record.passing_yards) || 0);
           }
           if (record.pass_touchdown === '1') r.passingTds += 1;
           if (record.interception === '1') r.interceptions += 1;
@@ -134,9 +149,11 @@ async function aggregatePbpSeason(season: number, force: boolean): Promise<Map<s
           const r = get(record.receiver_player_id, posteam, defteam, week);
           r.fallbackName = record.receiver_player_name || r.fallbackName;
           r.targets += 1;
+          if (inRedZone) r.rzTargets += 1;
           if (record.complete_pass === '1') {
             r.receptions += 1;
             r.receivingYards += Number(record.receiving_yards) || 0;
+            r.longestRec = Math.max(r.longestRec, Number(record.receiving_yards) || 0);
             if (record.pass_touchdown === '1') r.receivingTds += 1;
           }
         }
@@ -144,7 +161,9 @@ async function aggregatePbpSeason(season: number, force: boolean): Promise<Map<s
           const r = get(record.rusher_player_id, posteam, defteam, week);
           r.fallbackName = record.rusher_player_name || r.fallbackName;
           r.carries += 1;
+          if (inRedZone) r.rzCarries += 1;
           r.rushingYards += Number(record.rushing_yards) || 0;
+          r.longestRush = Math.max(r.longestRush, Number(record.rushing_yards) || 0);
           if (record.rush_touchdown === '1') r.rushingTds += 1;
         }
       }
@@ -225,6 +244,11 @@ async function buildPlayerStatsFromPbp(force: boolean): Promise<Loaded> {
         targets: String(a.targets),
         receiving_yards: String(a.receivingYards),
         receiving_tds: String(a.receivingTds),
+        rz_targets: String(a.rzTargets),
+        rz_carries: String(a.rzCarries),
+        longest_rec: String(a.longestRec),
+        longest_rush: String(a.longestRush),
+        longest_pass: String(a.longestPass),
         fantasy_points_ppr: String(Math.round(pprPoints * 10) / 10),
       });
     }
