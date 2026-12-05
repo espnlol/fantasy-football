@@ -172,11 +172,25 @@ async function main(): Promise<void> {
   process.stdout.write('\n');
 
   let totalBytes = 0;
+  const teamNextGame: Record<string, { opponent: string; week: number; homeAway: 'home' | 'away'; gameDate: string | null }> = {};
   for (const [team, entries] of byTeam) {
     entries.sort((a, b) => a.player.name.localeCompare(b.player.name));
     const json = JSON.stringify(entries);
     totalBytes += json.length;
     fs.writeFileSync(path.join(OUT_DIR, `${team}.json`), json);
+
+    // Every player on a team shares the same next game, so any one roster entry's first upcoming
+    // game tells you the team's — used to label "(vs OPP)" on a team dropdown without a separate
+    // fetch per team.
+    const firstGame = entries[0]?.upcomingGames[0];
+    if (firstGame) {
+      teamNextGame[team] = {
+        opponent: firstGame.opponent,
+        week: firstGame.week,
+        homeAway: firstGame.homeAway,
+        gameDate: firstGame.gameDate,
+      };
+    }
   }
 
   const index = {
@@ -184,6 +198,7 @@ async function main(): Promise<void> {
     week: currentWk,
     generatedAt: new Date().toISOString(),
     teams,
+    teamNextGame,
     playerCount: players.length,
     failed,
     excluded,
