@@ -86,6 +86,19 @@ function roundStat(v: number): number {
   return Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
 }
 
+// Same step size as roundStat, but rounding toward the baseline (up for a lower bound, down for
+// an upper bound) instead of to the nearest value. A plain roundStat on a value sitting right at
+// the +/-35% cap can round it a step further out — for a counting stat that step is a whole unit,
+// and for a near-zero stat (e.g. a 0.2 projected TD) a single 0.1 step is itself half the
+// baseline — so rounding to nearest can land the displayed number outside the cap it was just
+// clamped to. Rounding inward instead only ever tightens the displayed range, never widens it.
+function ceilStat(v: number): number {
+  return Math.abs(v) >= 10 ? Math.ceil(v) : Math.ceil(v * 10) / 10;
+}
+function floorStat(v: number): number {
+  return Math.abs(v) >= 10 ? Math.floor(v) : Math.floor(v * 10) / 10;
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -121,15 +134,35 @@ export function projectStat(
   // combine; this only ever pulls an extreme edge in, never widens an already-tighter one.
   const rawLow = mid * (1 - s);
   const rawHigh = mid * (1 + s);
-  const capLow = baseline * 0.65;
-  const capHigh = baseline * 1.35;
+  // Cap against the baseline as it will actually be displayed, not the raw input — baseline
+  // itself gets rounded for display, and capping against the pre-rounding value let the two
+  // independently-rounded numbers (displayed baseline vs. displayed high/low) drift apart by more
+  // than rounding noise should allow.
+  const displayBaseline = roundStat(baseline);
+  const capLow = displayBaseline * 0.65;
+  const capHigh = displayBaseline * 1.35;
+  const displayMid = roundStat(mid);
+
+  // Round the clamped edges the normal (nearest) way first — rounding every edge inward (ceil
+  // low, floor high) sounds safer but isn't: for a near-zero baseline a single display step can
+  // be half the baseline's own value, and ceiling/flooring every edge can shove low above high
+  // or past mid. Nearest-rounding keeps that case sane; it only needs a nudge back onto the
+  // nearest in-bounds step on the rare edge that rounds past the cap itself.
+  let low = roundStat(Math.max(0, rawLow, capLow));
+  let high = roundStat(Math.min(rawHigh, capHigh));
+  if (low < capLow) low = ceilStat(capLow);
+  if (high > capHigh) high = floorStat(capHigh);
+  // Never let a cap nudge push an edge past the midpoint (or, in turn, past the other edge).
+  low = Math.min(low, displayMid);
+  high = Math.max(high, displayMid);
+
   return {
     stat,
     label,
     unit,
-    baseline: roundStat(baseline),
-    low: roundStat(Math.max(0, rawLow, capLow)),
-    mid: roundStat(mid),
-    high: roundStat(Math.min(rawHigh, capHigh)),
+    baseline: displayBaseline,
+    low,
+    mid: displayMid,
+    high,
   };
 }
