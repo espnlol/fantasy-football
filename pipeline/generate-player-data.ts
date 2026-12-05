@@ -4,8 +4,9 @@
  * the data behind the player-centric view: pick your team, pick a player from its roster, pick
  * one of their upcoming real opponents, see one full prediction card (real per-game stat
  * projections, not fantasy points; named comparison players who've actually faced that opponent
- * this season; injuries; and roof/stadium context — see upcomingGames.ts for why there's no live
- * weather forecast here). Writes one JSON file per team to public/player-data/.
+ * this season; injuries; and roof/stadium context, with a live forecast (lib/weather.ts) for
+ * outdoor games within Open-Meteo's ~15-day horizon). Writes one JSON file per team to
+ * public/player-data/.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,8 @@ import { Datasets, currentSeason, currentWeek } from './lib/datasets';
 import { listRosterPlayers, PlayerCandidate } from './lib/players';
 import { normalizeTeam } from './lib/teams';
 import { upcomingGamesForTeam, UpcomingGame } from './lib/upcomingGames';
+import { offenseDepthChart, DepthSlot } from './lib/depthChart';
+import { forecastForGame, GameWeather } from './lib/weather';
 import { analyzeWr, WrMatchupReport } from './matchup/wr';
 import { analyzeRb, RbMatchupReport } from './matchup/rb';
 import { analyzeQb, QbMatchupReport } from './matchup/qb';
@@ -44,6 +47,7 @@ interface GameCard extends Omit<FullReport, 'recommendation'> {
   gameTime: string | null;
   roof: string | null;
   stadium: string | null;
+  weather: GameWeather | null;
   injuryStatus: InjuryStatus | null;
   recommendation: CompositeResult;
   projections: ReturnType<typeof projectRealStats>;
@@ -52,10 +56,16 @@ interface GameCard extends Omit<FullReport, 'recommendation'> {
 
 interface PlayerEntry {
   player: Pick<PlayerCandidate, 'gsisId' | 'name' | 'position' | 'team'>;
+  depthChart: DepthSlot | null;
   upcomingGames: GameCard[];
 }
 
-async function buildPlayerEntry(player: PlayerCandidate, season: number, currentWk: number): Promise<PlayerEntry | null> {
+async function buildPlayerEntry(
+  player: PlayerCandidate,
+  season: number,
+  currentWk: number,
+  depthChart: Map<string, Map<string, DepthSlot>>,
+): Promise<PlayerEntry | null> {
   const upcoming = await upcomingGamesForTeam(player.team, season, MAX_UPCOMING_GAMES);
   if (upcoming.length === 0) return null;
 
@@ -82,6 +92,11 @@ async function buildPlayerEntry(player: PlayerCandidate, season: number, current
       myCaliber,
     );
 
+    const isOutdoors = game.roof === 'outdoors' || game.roof === 'open';
+    const hostTeam = game.homeAway === 'home' ? player.team : game.opponent;
+    const weather =
+      isOutdoors && game.gameDate ? await forecastForGame(hostTeam, game.gameDate, game.gameTime) : null;
+
     const { recommendation: _drop, ...reportRest } = report as FullReport & { recommendation: CompositeResult };
     games.push({
       ...reportRest,
@@ -91,6 +106,7 @@ async function buildPlayerEntry(player: PlayerCandidate, season: number, current
       gameTime: game.gameTime,
       roof: game.roof,
       stadium: game.stadium,
+      weather,
       injuryStatus: injury,
       recommendation,
       projections: projectRealStats(player.position as 'WR' | 'RB' | 'QB' | 'TE', seasonGames, recommendation.score),
@@ -98,8 +114,11 @@ async function buildPlayerEntry(player: PlayerCandidate, season: number, current
     });
   }
 
+  const depthSlot = depthChart.get(normalizeTeam(player.team))?.get(player.gsisId) ?? null;
+
   return {
     player: { gsisId: player.gsisId, name: player.name, position: player.position, team: player.team },
+    depthChart: depthSlot,
     upcomingGames: games,
   };
 }
@@ -112,6 +131,7 @@ async function main(): Promise<void> {
 
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
+  const depthChart = await offenseDepthChart(season);
   const players = await listRosterPlayers(season, TRACKED_POSITIONS);
   const teams = [...new Set(players.map((p) => normalizeTeam(p.team)))].sort();
   console.log(`${players.length} players, ${teams.length} teams.`);
@@ -123,7 +143,7 @@ async function main(): Promise<void> {
   for (const [i, player] of players.entries()) {
     process.stdout.write(`\r[${i + 1}/${players.length}] ${player.name.padEnd(28)}`);
     try {
-      const entry = await buildPlayerEntry(player, season, currentWk);
+      const entry = await buildPlayerEntry(player, season, currentWk, depthChart);
       if (!entry) {
         excluded++;
         continue;

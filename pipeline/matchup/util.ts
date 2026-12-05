@@ -78,8 +78,12 @@ export interface StatProjection {
   high: number;
 }
 
-function round2(v: number): number {
-  return Math.round(v * 100) / 100;
+// Counting stats in the tens/hundreds (yards, attempts, carries) read as fake-precise shown to two
+// decimal places ("189.08 yards") — round those to whole numbers. Low-count stats (TDs,
+// interceptions) keep one decimal, since whole-number rounding would collapse e.g. 0.4 and 0.6 INT
+// projections to the same "0".
+function roundStat(v: number): number {
+  return Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -106,9 +110,9 @@ export function projectStat(stat: string, label: string, baseline: number, compo
     stat,
     label,
     unit,
-    baseline: round2(baseline),
-    low: round2(mid * 0.75),
-    mid: round2(mid),
-    high: round2(mid * 1.25),
+    baseline: roundStat(baseline),
+    low: roundStat(mid * 0.85),
+    mid: roundStat(mid),
+    high: roundStat(mid * 1.15),
   };
 }

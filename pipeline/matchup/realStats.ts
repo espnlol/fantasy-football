@@ -26,6 +26,7 @@ export async function seasonGameLog(gsisId: string, season: number): Promise<Gam
         carries: num(row, 'carries') ?? 0,
         rushYards: num(row, 'rushing_yards') ?? 0,
         rushTd: num(row, 'rushing_tds') ?? 0,
+        attempts: num(row, 'attempts') ?? 0,
         passYards: num(row, 'passing_yards') ?? 0,
         passTd: num(row, 'passing_tds') ?? 0,
         interceptions: num(row, 'interceptions') ?? 0,
@@ -66,12 +67,14 @@ export function projectRealStats(position: 'WR' | 'RB' | 'QB' | 'TE', games: Gam
   }
   if (position === 'RB') {
     return [
+      projectStat('carries', 'Carries', avg(games, (g) => g.statline.carries), compositePct),
       projectStat('rushYards', 'Rushing yards', avg(games, (g) => g.statline.rushYards), compositePct),
       projectStat('recYards', 'Receiving yards', avg(games, (g) => g.statline.recYards), compositePct),
       projectStat('totalTd', 'Total TDs', avg(games, (g) => g.statline.rushTd + g.statline.recTd), compositePct),
     ];
   }
   return [
+    projectStat('attempts', 'Pass attempts', avg(games, (g) => g.statline.attempts), compositePct),
     projectStat('passYards', 'Passing yards', avg(games, (g) => g.statline.passYards), compositePct),
     projectStat('passTd', 'Passing TDs', avg(games, (g) => g.statline.passTd), compositePct),
     // Interceptions run the other way: a favorable matchup (high compositePct) should project

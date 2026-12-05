@@ -15,6 +15,7 @@ export interface GameLine {
     carries: number;
     rushYards: number;
     rushTd: number;
+    attempts: number;
     passYards: number;
     passTd: number;
     interceptions: number;
@@ -43,6 +44,7 @@ export async function playerVsOpponentHistory(gsisId: string, opponent: string):
         carries: num(row, 'carries') ?? 0,
         rushYards: num(row, 'rushing_yards') ?? 0,
         rushTd: num(row, 'rushing_tds') ?? 0,
+        attempts: num(row, 'attempts') ?? 0,
         passYards: num(row, 'passing_yards') ?? 0,
         passTd: num(row, 'passing_tds') ?? 0,
         interceptions: num(row, 'interceptions') ?? 0,
