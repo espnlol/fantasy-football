@@ -4,6 +4,7 @@ import { normalizeTeam } from '../lib/teams';
 import { GameLine } from './history';
 import { StatProjection, projectStat } from './util';
 import { coefficientOfVariation, spreadFromCv } from './volatility';
+import { GameWeather, passingEfficiencyMultiplier } from '../lib/weather';
 
 /** Every one of a player's own regular-season games this season, any opponent — the baseline a
  * real-stat prediction scales (as opposed to playerVsOpponentHistory, which is filtered to one
@@ -39,9 +40,25 @@ export async function seasonGameLog(gsisId: string, season: number): Promise<Gam
   return games;
 }
 
-function avg(games: GameLine[], pick: (g: GameLine) => number): number {
+/** Games ago gets half as much weight every HALF_LIFE games — the most recent game counts ~2x a
+ * player's own average from 4 games back. A flat season average treats week 1 and last week
+ * identically, which understates a real role change (benched early, a starter now); this tracks
+ * current form instead, while still using the whole season as a sample. */
+const HALF_LIFE_GAMES = 4;
+
+function recentAvg(games: GameLine[], pick: (g: GameLine) => number): number {
   if (games.length === 0) return 0;
-  return Math.round((games.reduce((s, g) => s + pick(g), 0) / games.length) * 10) / 10;
+  const ordered = [...games].sort((a, b) => a.week - b.week);
+  const n = ordered.length;
+  let weightedSum = 0;
+  let totalWeight = 0;
+  ordered.forEach((g, i) => {
+    const gamesAgo = n - 1 - i;
+    const weight = Math.pow(0.5, gamesAgo / HALF_LIFE_GAMES);
+    weightedSum += pick(g) * weight;
+    totalWeight += weight;
+  });
+  return Math.round((weightedSum / totalWeight) * 10) / 10;
 }
 
 /** This exact stat's own game-to-game spread (not the position's single caliber metric) — a
@@ -56,47 +73,112 @@ function spread(games: GameLine[], pick: (g: GameLine) => number): number {
  * picked to answer "how good is this player at the thing their position does," not "how many
  * PPR points do they score." */
 export function caliberMetric(position: 'WR' | 'RB' | 'QB' | 'TE', games: GameLine[]): number {
-  if (position === 'WR' || position === 'TE') return avg(games, (g) => g.statline.recYards);
-  if (position === 'RB') return avg(games, (g) => g.statline.rushYards + g.statline.recYards);
-  return avg(games, (g) => g.statline.passYards);
+  if (position === 'WR' || position === 'TE') return recentAvg(games, (g) => g.statline.recYards);
+  if (position === 'RB') return recentAvg(games, (g) => g.statline.rushYards + g.statline.recYards);
+  return recentAvg(games, (g) => g.statline.passYards);
 }
 
 /** Per-game real-stat projections for the position's headline counting stats, scaled by the same
  * composite percentile the matchup score already uses — see percentileToMultiplier. This is the
  * "how many yards/catches/TDs will they get" prediction the player-centric view shows instead of
- * fantasy points. */
-export function projectRealStats(position: 'WR' | 'RB' | 'QB' | 'TE', games: GameLine[], compositePct: number): StatProjection[] {
+ * fantasy points. `weather`, when given, applies a passing-efficiency penalty (lib/weather.ts) to
+ * the passing/receiving yardage baselines for an outdoor game with real wind/cold. */
+export function projectRealStats(
+  position: 'WR' | 'RB' | 'QB' | 'TE',
+  games: GameLine[],
+  compositePct: number,
+  weather?: GameWeather | null,
+): StatProjection[] {
+  const windChillMult = passingEfficiencyMultiplier(weather ?? null);
+
   if (position === 'WR' || position === 'TE') {
     return [
-      projectStat('receptions', 'Receptions', avg(games, (g) => g.statline.receptions), compositePct, spread(games, (g) => g.statline.receptions)),
-      projectStat('recYards', 'Receiving yards', avg(games, (g) => g.statline.recYards), compositePct, spread(games, (g) => g.statline.recYards)),
-      projectStat('recTd', 'Receiving TDs', avg(games, (g) => g.statline.recTd), compositePct, spread(games, (g) => g.statline.recTd)),
+      projectStat(
+        'receptions',
+        'Receptions',
+        recentAvg(games, (g) => g.statline.receptions),
+        compositePct,
+        spread(games, (g) => g.statline.receptions),
+      ),
+      projectStat(
+        'recYards',
+        'Receiving yards',
+        recentAvg(games, (g) => g.statline.recYards),
+        compositePct,
+        spread(games, (g) => g.statline.recYards),
+        recentAvg(games, (g) => g.statline.recYards) * windChillMult,
+      ),
+      projectStat(
+        'recTd',
+        'Receiving TDs',
+        recentAvg(games, (g) => g.statline.recTd),
+        compositePct,
+        spread(games, (g) => g.statline.recTd),
+      ),
     ];
   }
   if (position === 'RB') {
     return [
-      projectStat('carries', 'Carries', avg(games, (g) => g.statline.carries), compositePct, spread(games, (g) => g.statline.carries)),
-      projectStat('rushYards', 'Rushing yards', avg(games, (g) => g.statline.rushYards), compositePct, spread(games, (g) => g.statline.rushYards)),
-      projectStat('recYards', 'Receiving yards', avg(games, (g) => g.statline.recYards), compositePct, spread(games, (g) => g.statline.recYards)),
+      projectStat(
+        'carries',
+        'Carries',
+        recentAvg(games, (g) => g.statline.carries),
+        compositePct,
+        spread(games, (g) => g.statline.carries),
+      ),
+      projectStat(
+        'rushYards',
+        'Rushing yards',
+        recentAvg(games, (g) => g.statline.rushYards),
+        compositePct,
+        spread(games, (g) => g.statline.rushYards),
+      ),
+      projectStat(
+        'recYards',
+        'Receiving yards',
+        recentAvg(games, (g) => g.statline.recYards),
+        compositePct,
+        spread(games, (g) => g.statline.recYards),
+        recentAvg(games, (g) => g.statline.recYards) * windChillMult,
+      ),
       projectStat(
         'totalTd',
         'Total TDs',
-        avg(games, (g) => g.statline.rushTd + g.statline.recTd),
+        recentAvg(games, (g) => g.statline.rushTd + g.statline.recTd),
         compositePct,
         spread(games, (g) => g.statline.rushTd + g.statline.recTd),
       ),
     ];
   }
   return [
-    projectStat('attempts', 'Pass attempts', avg(games, (g) => g.statline.attempts), compositePct, spread(games, (g) => g.statline.attempts)),
-    projectStat('passYards', 'Passing yards', avg(games, (g) => g.statline.passYards), compositePct, spread(games, (g) => g.statline.passYards)),
-    projectStat('passTd', 'Passing TDs', avg(games, (g) => g.statline.passTd), compositePct, spread(games, (g) => g.statline.passTd)),
+    projectStat(
+      'attempts',
+      'Pass attempts',
+      recentAvg(games, (g) => g.statline.attempts),
+      compositePct,
+      spread(games, (g) => g.statline.attempts),
+    ),
+    projectStat(
+      'passYards',
+      'Passing yards',
+      recentAvg(games, (g) => g.statline.passYards),
+      compositePct,
+      spread(games, (g) => g.statline.passYards),
+      recentAvg(games, (g) => g.statline.passYards) * windChillMult,
+    ),
+    projectStat(
+      'passTd',
+      'Passing TDs',
+      recentAvg(games, (g) => g.statline.passTd),
+      compositePct,
+      spread(games, (g) => g.statline.passTd),
+    ),
     // Interceptions run the other way: a favorable matchup (high compositePct) should project
     // FEWER picks, not more, so this feeds the inverted percentile into the same formula.
     projectStat(
       'interceptions',
       'Interceptions',
-      avg(games, (g) => g.statline.interceptions),
+      recentAvg(games, (g) => g.statline.interceptions),
       100 - compositePct,
       spread(games, (g) => g.statline.interceptions),
     ),

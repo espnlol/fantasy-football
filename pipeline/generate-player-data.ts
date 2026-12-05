@@ -123,7 +123,7 @@ async function buildPlayerEntry(
       baseRecommendation,
       volatility,
       recommendation,
-      projections: projectRealStats(player.position as 'WR' | 'RB' | 'QB' | 'TE', seasonGames, recommendation.score),
+      projections: projectRealStats(player.position as 'WR' | 'RB' | 'QB' | 'TE', seasonGames, recommendation.score, weather),
       comparisonPlayers,
     });
   }

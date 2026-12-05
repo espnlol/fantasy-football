@@ -67,3 +67,19 @@ export async function forecastForGame(team: string, gameDateISO: string, gameTim
 
   return { tempF, windMph, precipChancePct, summary };
 }
+
+/**
+ * A simple, transparent efficiency penalty for passing-dependent stats (QB passing yards, and
+ * downstream of that, WR/TE receiving yards) in real wind/cold — not a trained model, just a
+ * defensible, documented heuristic. Thresholds are deliberately conservative: NFL QBs handle
+ * ordinary cold and breeze fine, so this only kicks in past a real threshold, and the two
+ * penalties stack (wind matters more than cold, since it directly disrupts ball flight).
+ */
+export function passingEfficiencyMultiplier(weather: GameWeather | null): number {
+  if (!weather) return 1;
+  let mult = 1;
+  if (weather.windMph >= 20) mult *= 0.9;
+  else if (weather.windMph >= 15) mult *= 0.95;
+  if (weather.tempF <= 20) mult *= 0.96;
+  return mult;
+}

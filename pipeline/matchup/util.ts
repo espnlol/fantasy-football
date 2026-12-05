@@ -133,16 +133,21 @@ export function percentileToMultiplier(percentile: number): number {
   return 0.7 + (clamp(percentile, 0, 100) / 100) * 0.6;
 }
 
+/** `midBaseline`, when given, is used in place of `baseline` only for the mid/low/high math (e.g.
+ * a weather-adjusted number for an outdoor game) — `baseline` itself still drives the displayed
+ * "season" figure and the +/-35% guardrail, so a context adjustment doesn't masquerade as the
+ * player's real per-game average. */
 export function projectStat(
   stat: string,
   label: string,
   baseline: number,
   compositePct: number,
   spread = 0.15,
+  midBaseline?: number,
   unit?: string,
 ): StatProjection {
   const mult = percentileToMultiplier(compositePct);
-  const mid = baseline * mult;
+  const mid = (midBaseline ?? baseline) * mult;
   const s = clamp(spread, 0.05, 0.3);
   // The matchup multiplier (0.7-1.3x) and the volatility spread can each push toward the same
   // edge — without a guardrail, a favorable matchup on a genuinely boom/bust player could compound

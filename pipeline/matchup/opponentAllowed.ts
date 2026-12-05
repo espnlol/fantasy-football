@@ -86,13 +86,26 @@ export async function allowedSplitsForSeason(season: number, position: TrackedPo
     const g = v.games.size || 1;
     ppgByTeam.set(team, v.totals.pprPoints / g);
   }
-  const values = [...ppgByTeam.values()];
+  const rawValues = [...ppgByTeam.values()];
+  const leagueMeanPpg = rawValues.length > 0 ? rawValues.reduce((s, v) => s + v, 0) / rawValues.length : 0;
+
+  // Shrink each team's ppg toward the league mean as if PRIOR_GAMES more average games had also
+  // been observed — a team that's faced few games (or a short/unlucky slate) at this position
+  // shouldn't look like a real outlier matchup off noise alone. Only the PERCENTILE/tier is based
+  // on the shrunk value; perGame.pprPoints below stays the true observed average.
+  const PRIOR_GAMES = 6;
+  const shrunkByTeam = new Map<string, number>();
+  for (const [team, ppg] of ppgByTeam) {
+    const g = byTeam.get(team)!.games.size || 1;
+    shrunkByTeam.set(team, (ppg * g + leagueMeanPpg * PRIOR_GAMES) / (g + PRIOR_GAMES));
+  }
+  const shrunkValues = [...shrunkByTeam.values()];
 
   const result = new Map<string, AllowedSplit>();
   for (const [team, v] of byTeam) {
     const g = v.games.size || 1;
     const ppg = v.totals.pprPoints / g;
-    const pct = percentileRank(values, ppg, true);
+    const pct = percentileRank(shrunkValues, shrunkByTeam.get(team)!, true);
     result.set(team, {
       team,
       season,
