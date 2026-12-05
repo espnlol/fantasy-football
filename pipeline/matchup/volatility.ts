@@ -138,10 +138,12 @@ export function volatilityRead(ctx: VolatilityContext, gsisId: string, position:
 }
 
 /** Per-stat projection width, driven by this player's own real game-to-game spread for that exact
- * stat — not a fixed percentage, but compressed hard (x0.35, capped at +/-30%) so the range still
- * reads as a real prediction rather than "could be anything." A boom/bust player's range is still
- * visibly wider than a steady one's — just not wide in an absolute sense for either. */
-export function spreadFromCv(cv: number | null, fallback = 0.08): number {
+ * stat — not a fixed percentage, but compressed hard so the range reads as a tight, confident
+ * prediction (+/-2-5%) rather than a wide statistical interval. A boom/bust player's range is
+ * still a bit wider than a steady one's, just never dramatically so in absolute terms — most of
+ * the differentiation between a favorable/unfavorable game now lives in the matchup-adjusted
+ * midpoint itself (percentileToMultiplier), not in how wide the band around it is. */
+export function spreadFromCv(cv: number | null, fallback = 0.03): number {
   if (cv == null) return fallback;
-  return Math.max(0.05, Math.min(0.3, cv * 0.35));
+  return Math.max(0.02, Math.min(0.05, cv * 0.07));
 }
