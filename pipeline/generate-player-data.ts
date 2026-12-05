@@ -216,31 +216,48 @@ async function main(): Promise<void> {
   }
   process.stdout.write('\n');
 
-  // Rank every tracked player's season red-zone share within his position, then write the
-  // leaderboard file the "Red zone leaders" tab reads.
+  // League-wide red-zone leaderboard: every active-roster WR/RB/QB/TE with a red-zone look this
+  // season — not only the players with a full prediction card (those need 3+ games). Ranked within
+  // position by the share that matters there; card players get their league-wide rank.
   const allEntries = [...byTeam.values()].flat();
+  const cardIds = new Set(allEntries.map((e) => e.player.gsisId));
+  type BoardRow = { gsisId: string; name: string; position: string; team: string; depth: string | null; hasCard: boolean; redZone: RedZoneProfile };
+  const board: BoardRow[] = allEntries.map((e) => ({
+    gsisId: e.player.gsisId,
+    name: e.player.name,
+    position: e.player.position,
+    team: normalizeTeam(e.player.team),
+    depth: e.depthChart ? `${e.depthChart.posAbb}${e.depthChart.rank}` : null,
+    hasCard: true,
+    redZone: e.redZone,
+  }));
+  for (const p of players) {
+    if (cardIds.has(p.gsisId)) continue;
+    const games = await seasonGameLog(p.gsisId, season);
+    if (games.length === 0) continue;
+    const rz = redZoneProfile(games, rzTotals, p.position);
+    if (rz.season.targets + rz.season.carries === 0) continue;
+    const slot = depthChart.get(normalizeTeam(p.team))?.get(p.gsisId);
+    board.push({ gsisId: p.gsisId, name: p.name, position: p.position, team: normalizeTeam(p.team), depth: slot ? `${slot.posAbb}${slot.rank}` : null, hasCard: false, redZone: rz });
+  }
   for (const pos of TRACKED_POSITIONS) {
     const metric = headlineRedZoneShare(pos);
-    const ranked = allEntries
-      .filter((e) => e.player.position === pos && metric(e.redZone.season) != null)
+    const ranked = board
+      .filter((r) => r.position === pos && metric(r.redZone.season) != null)
       .sort((a, b) => (metric(b.redZone.season) ?? 0) - (metric(a.redZone.season) ?? 0));
-    ranked.forEach((e, i) => {
-      e.redZone.positionRank = i + 1;
-      e.redZone.positionCount = ranked.length;
+    ranked.forEach((r, i) => {
+      r.redZone.positionRank = i + 1;
+      r.redZone.positionCount = ranked.length;
     });
   }
-  const leaderboard = allEntries
-    .filter((e) => e.redZone.season.share != null)
-    .map((e) => ({
-      gsisId: e.player.gsisId,
-      name: e.player.name,
-      position: e.player.position,
-      team: normalizeTeam(e.player.team),
-      depth: e.depthChart ? `${e.depthChart.posAbb}${e.depthChart.rank}` : null,
-      ...e.redZone,
-    }))
+  const leaderboard = board
+    .filter((r) => r.redZone.season.share != null)
+    .map(({ redZone, ...rest }) => ({ ...rest, ...redZone }))
     .sort((a, b) => (b.season.share ?? 0) - (a.season.share ?? 0));
-  fs.writeFileSync(path.join(OUT_DIR, 'redzone.json'), JSON.stringify({ season, generatedAt: new Date().toISOString(), players: leaderboard }));
+  fs.writeFileSync(
+    path.join(OUT_DIR, 'redzone.json'),
+    JSON.stringify({ season, generatedAt: new Date().toISOString(), scope: 'league', players: leaderboard }),
+  );
 
   let totalBytes = 0;
   const teamNextGame: Record<string, { opponent: string; week: number; homeAway: 'home' | 'away'; gameDate: string | null }> = {};
