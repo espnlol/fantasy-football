@@ -23,11 +23,3 @@ export function isDivisionGame(teamA: string, teamB: string): boolean {
   const b = teamToDivision.get(normalizeTeam(teamB));
   return a != null && a === b;
 }
-
-/** The (up to 3) other teams in a team's division. */
-export function divisionRivals(team: string): string[] {
-  const t = normalizeTeam(team);
-  const division = teamToDivision.get(t);
-  if (!division) return [];
-  return DIVISIONS[division].filter((rival) => rival !== t);
-}

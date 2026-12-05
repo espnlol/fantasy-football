@@ -1,7 +1,7 @@
 import { getStartingQb } from '../lib/players';
 import { normalizeTeam } from '../lib/teams';
 import { currentSeason } from '../lib/datasets';
-import { playerVsOpponentHistory, divisionGameHistory, summarizeHistory, GameLine, HistorySummary } from './history';
+import { playerVsOpponentHistory, summarizeHistory, GameLine, HistorySummary } from './history';
 import { allowedSplitForTeam, recentAllowed, AllowedSplit } from './opponentAllowed';
 import { oLineTierForTeam, OlineTier } from './oline';
 import { passRushProductionForTeam, PassRusherSummary, TierBucket } from './passRush';
@@ -110,12 +110,13 @@ export async function analyzeRb(
     });
   }
   if (ownSummary.games > 0) {
+    const divisionGame = isDivisionGame(myTeam, opp);
     const pct = Math.max(0, Math.min(100, 50 + (ownSummary.avgPpr - 12) * 4));
     components.push({
       label: `${playerName} vs ${opp} — career`,
       percentile: pct,
-      weight: 2,
-      detail: `${ownSummary.avgPpr} PPR pts/gm across ${ownSummary.games} career game(s) vs ${opp}, ${ownSummary.totalTd} total TD`,
+      weight: divisionGame ? 3 : 2,
+      detail: `${ownSummary.avgPpr} PPR pts/gm across ${ownSummary.games} career game(s) vs ${opp}, ${ownSummary.totalTd} total TD${divisionGame ? ' — a division rival, so this history carries extra weight' : ''}`,
       sampleSize: ownSummary.games,
     });
   }
@@ -144,20 +145,6 @@ export async function analyzeRb(
       } — context for game script`,
       sampleSize: qbSection.vsThisDefense.games,
     });
-  }
-  if (isDivisionGame(myTeam, opp)) {
-    const divisionGames = await divisionGameHistory(gsisId, myTeam);
-    const divisionSummary = summarizeHistory(divisionGames);
-    if (divisionSummary.games > 0) {
-      const pct = Math.max(0, Math.min(100, 50 + (divisionSummary.avgPpr - 12) * 4));
-      components.push({
-        label: `${playerName} vs division rivals`,
-        percentile: pct,
-        weight: 1.5,
-        detail: `${divisionSummary.avgPpr} PPR pts/gm across ${divisionSummary.games} game(s) vs all of ${myTeam}'s division rivals (not just ${opp}) — division familiarity is a real factor, this pools all of them for a real sample.`,
-        sampleSize: divisionSummary.games,
-      });
-    }
   }
 
   return {
