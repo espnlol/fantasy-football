@@ -9,3 +9,4 @@ npm-debug.log*
 pipeline/.cache
 public/data
 public/grid-data
+public/player-data

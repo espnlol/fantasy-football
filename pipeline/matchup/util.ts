@@ -67,3 +67,48 @@ export function addComponent(result: CompositeResult, extra: ScoreComponent | nu
   if (!extra) return result;
   return compositeLean(prepend ? [extra, ...result.components] : [...result.components, extra]);
 }
+
+export interface StatProjection {
+  stat: string;
+  label: string;
+  unit?: string;
+  baseline: number;
+  low: number;
+  mid: number;
+  high: number;
+}
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+/**
+ * Maps a 0-100 composite percentile to a multiplier on the player's own per-game baseline: 50
+ * (a dead-average matchup) leaves the baseline unchanged, 0 and 100 scale it to roughly 70%/130%.
+ * Same formula as the NHL/NBA/MLB scouting-report projects' projectStat — a transparent, fixed-
+ * slope adjustment to a real per-game average, not a trained predictive model. Used for the
+ * player-centric view's real-stat predictions (receiving yards, rushing yards, ...), never for
+ * PPR/fantasy points — this project's other view (the cross-team grid) keeps its own
+ * lean/score language separate from this.
+ */
+export function percentileToMultiplier(percentile: number): number {
+  return 0.7 + (clamp(percentile, 0, 100) / 100) * 0.6;
+}
+
+export function projectStat(stat: string, label: string, baseline: number, compositePct: number, unit?: string): StatProjection {
+  const mult = percentileToMultiplier(compositePct);
+  const mid = baseline * mult;
+  return {
+    stat,
+    label,
+    unit,
+    baseline: round2(baseline),
+    low: round2(mid * 0.75),
+    mid: round2(mid),
+    high: round2(mid * 1.25),
+  };
+}

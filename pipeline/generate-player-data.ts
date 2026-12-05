@@ -1,0 +1,166 @@
+/**
+ * Precomputes, per rostered WR/RB/QB/TE, a real-schedule prediction for their next few actual
+ * games — not the cross-team grid's hypothetical "what if they played every team" scan. This is
+ * the data behind the player-centric view: pick your team, pick a player from its roster, pick
+ * one of their upcoming real opponents, see one full prediction card (real per-game stat
+ * projections, not fantasy points; named comparison players who've actually faced that opponent
+ * this season; injuries; and roof/stadium context — see upcomingGames.ts for why there's no live
+ * weather forecast here). Writes one JSON file per team to public/player-data/.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { Datasets, currentSeason, currentWeek } from './lib/datasets';
+import { listRosterPlayers, PlayerCandidate } from './lib/players';
+import { normalizeTeam } from './lib/teams';
+import { upcomingGamesForTeam, UpcomingGame } from './lib/upcomingGames';
+import { analyzeWr, WrMatchupReport } from './matchup/wr';
+import { analyzeRb, RbMatchupReport } from './matchup/rb';
+import { analyzeQb, QbMatchupReport } from './matchup/qb';
+import { analyzeTe, TeMatchupReport } from './matchup/te';
+import { getInjuryStatus, applyInjuryToResult, InjuryStatus } from './matchup/injury';
+import { getUsageTrend, usageTrendComponent, UsageTrend } from './matchup/usageTrend';
+import { addComponent, CompositeResult } from './matchup/util';
+import { seasonGameLog, caliberMetric, projectRealStats } from './matchup/realStats';
+import { comparisonPlayersVsOpponent, ComparisonPlayer } from './matchup/comparisonPlayers';
+
+const OUT_DIR = path.join(__dirname, '..', 'public', 'player-data');
+const TRACKED_POSITIONS = ['WR', 'RB', 'QB', 'TE'];
+const MAX_UPCOMING_GAMES = 3;
+const MIN_SEASON_GAMES = 3;
+
+type FullReport = WrMatchupReport | RbMatchupReport | QbMatchupReport | TeMatchupReport;
+
+async function analyzeFor(player: PlayerCandidate, opponent: string, season: number, week: number): Promise<FullReport> {
+  if (player.position === 'WR') return analyzeWr(player.gsisId, player.name, player.team, opponent, season, week);
+  if (player.position === 'RB') return analyzeRb(player.gsisId, player.name, player.team, opponent, season, week);
+  if (player.position === 'QB') return analyzeQb(player.gsisId, player.name, player.team, opponent, season, week);
+  return analyzeTe(player.gsisId, player.name, player.team, opponent, season, week);
+}
+
+interface GameCard extends Omit<FullReport, 'recommendation'> {
+  week: number;
+  homeAway: 'home' | 'away';
+  gameDate: string | null;
+  gameTime: string | null;
+  roof: string | null;
+  stadium: string | null;
+  injuryStatus: InjuryStatus | null;
+  recommendation: CompositeResult;
+  projections: ReturnType<typeof projectRealStats>;
+  comparisonPlayers: ComparisonPlayer[];
+}
+
+interface PlayerEntry {
+  player: Pick<PlayerCandidate, 'gsisId' | 'name' | 'position' | 'team'>;
+  upcomingGames: GameCard[];
+}
+
+async function buildPlayerEntry(player: PlayerCandidate, season: number, currentWk: number): Promise<PlayerEntry | null> {
+  const upcoming = await upcomingGamesForTeam(player.team, season, MAX_UPCOMING_GAMES);
+  if (upcoming.length === 0) return null;
+
+  const seasonGames = await seasonGameLog(player.gsisId, season);
+  if (seasonGames.length < MIN_SEASON_GAMES) return null; // excludes zero-usage bench players from the roster list — a prediction needs a real sample to predict from
+
+  const [injury, usageTrend] = await Promise.all([
+    getInjuryStatus(player.gsisId, season, currentWk),
+    player.position === 'QB' ? Promise.resolve(null as UsageTrend | null) : getUsageTrend(player.gsisId, player.team, season),
+  ]);
+  const myCaliber = caliberMetric(player.position as 'WR' | 'RB' | 'QB' | 'TE', seasonGames);
+
+  const games: GameCard[] = [];
+  for (const game of upcoming) {
+    const report = await analyzeFor(player, game.opponent, season, game.week);
+    let recommendation = applyInjuryToResult(report.recommendation, injury);
+    if (usageTrend) recommendation = addComponent(recommendation, usageTrendComponent(usageTrend));
+
+    const comparisonPlayers = await comparisonPlayersVsOpponent(
+      player.position as 'WR' | 'RB' | 'QB' | 'TE',
+      game.opponent,
+      season,
+      player.gsisId,
+      myCaliber,
+    );
+
+    const { recommendation: _drop, ...reportRest } = report as FullReport & { recommendation: CompositeResult };
+    games.push({
+      ...reportRest,
+      week: game.week,
+      homeAway: game.homeAway,
+      gameDate: game.gameDate,
+      gameTime: game.gameTime,
+      roof: game.roof,
+      stadium: game.stadium,
+      injuryStatus: injury,
+      recommendation,
+      projections: projectRealStats(player.position as 'WR' | 'RB' | 'QB' | 'TE', seasonGames, recommendation.score),
+      comparisonPlayers,
+    });
+  }
+
+  return {
+    player: { gsisId: player.gsisId, name: player.name, position: player.position, team: player.team },
+    upcomingGames: games,
+  };
+}
+
+async function main(): Promise<void> {
+  const season = currentSeason();
+  const { rows: games } = await Datasets.games();
+  const currentWk = currentWeek(games, season);
+  console.log(`Generating player-centric prediction data for the ${season} season (as of week ${currentWk})...`);
+
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+
+  const players = await listRosterPlayers(season, TRACKED_POSITIONS);
+  const teams = [...new Set(players.map((p) => normalizeTeam(p.team)))].sort();
+  console.log(`${players.length} players, ${teams.length} teams.`);
+
+  const byTeam = new Map<string, PlayerEntry[]>(teams.map((t) => [t, []]));
+
+  let failed = 0;
+  let excluded = 0;
+  for (const [i, player] of players.entries()) {
+    process.stdout.write(`\r[${i + 1}/${players.length}] ${player.name.padEnd(28)}`);
+    try {
+      const entry = await buildPlayerEntry(player, season, currentWk);
+      if (!entry) {
+        excluded++;
+        continue;
+      }
+      byTeam.get(normalizeTeam(player.team))!.push(entry);
+    } catch (err) {
+      failed++;
+      console.error(`\nFailed for ${player.name} (${player.gsisId}): ${(err as Error).message}`);
+    }
+  }
+  process.stdout.write('\n');
+
+  let totalBytes = 0;
+  for (const [team, entries] of byTeam) {
+    entries.sort((a, b) => a.player.name.localeCompare(b.player.name));
+    const json = JSON.stringify(entries);
+    totalBytes += json.length;
+    fs.writeFileSync(path.join(OUT_DIR, `${team}.json`), json);
+  }
+
+  const index = {
+    season,
+    week: currentWk,
+    generatedAt: new Date().toISOString(),
+    teams,
+    playerCount: players.length,
+    failed,
+    excluded,
+  };
+  fs.writeFileSync(path.join(OUT_DIR, 'index.json'), JSON.stringify(index));
+
+  console.log(
+    `Done: ${players.length - failed - excluded}/${players.length} players (${excluded} excluded: no games left or too few games played, ${failed} failed). Wrote ${teams.length} team files (${(totalBytes / 1024 / 1024).toFixed(1)} MB total) to ${OUT_DIR}`,
+  );
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
