@@ -2,11 +2,11 @@ import { getStartingQb } from '../lib/players';
 import { normalizeTeam } from '../lib/teams';
 import { currentSeason } from '../lib/datasets';
 import { playerVsOpponentHistory, summarizeHistory, GameLine, HistorySummary } from './history';
-import { allowedSplitForTeam, recentAllowed, AllowedSplit } from './opponentAllowed';
+import { allowedSplitForTeam, recentAllowed, AllowedSplit, allowedDetail } from './opponentAllowed';
 import { oLineTierForTeam, OlineTier } from './oline';
 import { passRushProductionForTeam, PassRusherSummary, TierBucket } from './passRush';
 import { getDefensiveCoordinator, DcInfo } from './coordinators';
-import { compositeLean, CompositeResult, ScoreComponent, allowedTierMatchupPhrase } from './util';
+import { compositeLean, CompositeResult, ScoreComponent } from './util';
 import { isDivisionGame } from '../lib/divisions';
 
 export interface QbSection {
@@ -84,7 +84,7 @@ export async function analyzeRb(
       label: `${opp} run defense vs RB — this season`,
       percentile: thisSeasonAllowed.percentileAgainstPosition,
       weight: 3,
-      detail: `${thisSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to RBs this season — ${allowedTierMatchupPhrase(thisSeasonAllowed.tier)}, ${thisSeasonAllowed.perGame.rushYards} rush yd/gm, over ${thisSeasonAllowed.games} game(s)`,
+      detail: allowedDetail(thisSeasonAllowed, 'RB', 'this season'),
       sampleSize: thisSeasonAllowed.games,
       // No key here deliberately: this is a team-wide run-defense rate with no individual
       // run-stopper stat to swap it for (unlike WR/TE's coverage defenders or the pass-rush
@@ -96,7 +96,7 @@ export async function analyzeRb(
       label: `${opp} run defense vs RB — last season`,
       percentile: lastSeasonAllowed.percentileAgainstPosition,
       weight: thisSeasonAllowed && thisSeasonAllowed.games >= 5 ? 1 : 2,
-      detail: `${lastSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to RBs last season — ${allowedTierMatchupPhrase(lastSeasonAllowed.tier)}, full season`,
+      detail: allowedDetail(lastSeasonAllowed, 'RB', 'last season'),
       sampleSize: lastSeasonAllowed.games,
     });
   }

@@ -1,7 +1,7 @@
 import { Datasets } from '../lib/datasets';
 import { num } from '../lib/csv';
 import { normalizeTeam } from '../lib/teams';
-import { percentileRank, tierFromPercentile, Tier } from './util';
+import { percentileRank, tierFromPercentile, Tier, allowedTierMatchupPhrase } from './util';
 
 export type TrackedPosition = 'WR' | 'RB' | 'QB' | 'TE';
 
@@ -173,4 +173,20 @@ export async function recentAllowed(
 export function clearAllowedCache(): void {
   allowedCache = new Map();
   recentAllowedCache = new Map();
+}
+
+/** The component detail line for an "allowed to position" split — real per-game stats first (what
+ * the projections are in), fantasy points only as a parenthetical, since this view never projects
+ * fantasy points. These totals are everything the defense gave up to the position per game, all
+ * players at it combined. */
+export function allowedDetail(split: AllowedSplit, position: TrackedPosition, when: 'this season' | 'last season'): string {
+  const g = split.perGame;
+  const lead =
+    position === 'QB'
+      ? `${g.passYards} pass yd/gm and ${g.passTd} pass TD/gm`
+      : position === 'RB'
+        ? `${g.rushYards} rush yd/gm, ${g.recYards} rec yd/gm and ${round1(g.rushTd + g.recTd)} TD/gm`
+        : `${g.receptions} rec/gm, ${g.recYards} rec yd/gm and ${g.recTd} rec TD/gm`;
+  const sample = when === 'this season' ? `over ${split.games} game(s)` : 'full season';
+  return `${lead} allowed to ${position}s ${when} — ${allowedTierMatchupPhrase(split.tier)} (${g.pprPoints} fantasy pts/gm, ${sample})`;
 }

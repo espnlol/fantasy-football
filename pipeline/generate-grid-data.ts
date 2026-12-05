@@ -144,7 +144,7 @@ async function main(): Promise<void> {
     process.stdout.write(`\r[${i + 1}/${players.length}] ${player.name.padEnd(28)}`);
     try {
       const [injury, usageTrend] = await Promise.all([
-        getInjuryStatus(player.gsisId, season, week),
+        getInjuryStatus(player.gsisId, player.team, season, week),
         player.position === 'QB' ? Promise.resolve(null as UsageTrend | null) : getUsageTrend(player.gsisId, player.team, season),
       ]);
 

@@ -93,6 +93,14 @@ export interface StatProjection {
   low: number;
   mid: number;
   high: number;
+  /** Unrounded pre-matchup baseline the mid/low/high were scaled from (recency-weighted average,
+   * weather-adjusted where that applies), plus the effective range half-width and whether a
+   * higher matchup score means FEWER of this stat (interceptions). Lets the client recompute the
+   * same range for a different matchup score — the "Compare against" swap — without guessing. */
+  midBaseline: number;
+  spread: number;
+  slope: number;
+  inverted?: boolean;
 }
 
 // Counting stats in the tens/hundreds (yards, attempts, carries) read as fake-precise shown to two
@@ -129,8 +137,13 @@ function clamp(v: number, lo: number, hi: number): number {
  * PPR/fantasy points — this project's other view (the cross-team grid) keeps its own
  * lean/score language separate from this.
  */
+/** How hard the matchup score moves a projection: mid = baseline * (1 + slope * (pct-50)/50),
+ * so 0.3 = the 0.7x-1.3x range described above. Exported on every projection so the client's
+ * "Compare against" recompute uses the same number. */
+export const MATCHUP_SLOPE = 0.3;
+
 export function percentileToMultiplier(percentile: number): number {
-  return 0.7 + (clamp(percentile, 0, 100) / 100) * 0.6;
+  return 1 + MATCHUP_SLOPE * ((clamp(percentile, 0, 100) - 50) / 50);
 }
 
 /** `midBaseline`, when given, is used in place of `baseline` only for the mid/low/high math (e.g.
@@ -186,5 +199,8 @@ export function projectStat(
     low,
     mid: displayMid,
     high,
+    midBaseline: Math.round((midBaseline ?? baseline) * 1000) / 1000,
+    spread: s,
+    slope: MATCHUP_SLOPE,
   };
 }

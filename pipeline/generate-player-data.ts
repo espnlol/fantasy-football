@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Datasets, currentSeason, currentWeek } from './lib/datasets';
-import { listRosterPlayers, PlayerCandidate } from './lib/players';
+import { listActiveRosterPlayers, ActiveRosterPlayer, PlayerCandidate } from './lib/players';
 import { normalizeTeam } from './lib/teams';
 import { upcomingGamesForTeam, UpcomingGame } from './lib/upcomingGames';
 import { offenseDepthChart, DepthSlot } from './lib/depthChart';
@@ -66,11 +66,13 @@ interface GameCard extends Omit<FullReport, 'recommendation'> {
 interface PlayerEntry {
   player: Pick<PlayerCandidate, 'gsisId' | 'name' | 'position' | 'team'>;
   depthChart: DepthSlot | null;
+  /** On injured reserve but designated to return — only plays if activated this week. */
+  designatedToReturn: boolean;
   upcomingGames: GameCard[];
 }
 
 async function buildPlayerEntry(
-  player: PlayerCandidate,
+  player: ActiveRosterPlayer,
   season: number,
   currentWk: number,
   depthChart: Map<string, Map<string, DepthSlot>>,
@@ -83,7 +85,9 @@ async function buildPlayerEntry(
   if (seasonGames.length < MIN_SEASON_GAMES) return null; // excludes zero-usage bench players from the roster list — a prediction needs a real sample to predict from
 
   const [injury, usageTrend] = await Promise.all([
-    getInjuryStatus(player.gsisId, season, currentWk),
+    // The report for this team's NEXT game's week (a team that played Thursday is already on the
+    // following week), not the league-wide current week.
+    getInjuryStatus(player.gsisId, player.team, season, upcoming[0].week),
     player.position === 'QB' ? Promise.resolve(null as UsageTrend | null) : getUsageTrend(player.gsisId, player.team, season),
   ]);
   const myCaliber = caliberMetric(player.position as 'WR' | 'RB' | 'QB' | 'TE', seasonGames);
@@ -133,6 +137,7 @@ async function buildPlayerEntry(
   return {
     player: { gsisId: player.gsisId, name: player.name, position: player.position, team: player.team },
     depthChart: depthSlot,
+    designatedToReturn: player.designatedToReturn,
     upcomingGames: games,
   };
 }
@@ -147,7 +152,7 @@ async function main(): Promise<void> {
 
   const depthChart = await offenseDepthChart(season);
   const volatilityCtx = await buildVolatilityContext(season);
-  const players = await listRosterPlayers(season, TRACKED_POSITIONS);
+  const players = await listActiveRosterPlayers(season, TRACKED_POSITIONS);
   const teams = [...new Set(players.map((p) => normalizeTeam(p.team)))].sort();
   console.log(`${players.length} players, ${teams.length} teams.`);
 

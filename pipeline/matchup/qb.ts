@@ -1,11 +1,11 @@
 import { normalizeTeam } from '../lib/teams';
 import { currentSeason } from '../lib/datasets';
 import { playerVsOpponentHistory, summarizeHistory, GameLine, HistorySummary } from './history';
-import { allowedSplitForTeam, recentAllowed, AllowedSplit } from './opponentAllowed';
+import { allowedSplitForTeam, recentAllowed, AllowedSplit, allowedDetail } from './opponentAllowed';
 import { oLineTierForTeam, OlineTier } from './oline';
 import { passRushProductionForTeam, PassRusherSummary, TierBucket } from './passRush';
 import { getDefensiveCoordinator, DcInfo } from './coordinators';
-import { compositeLean, CompositeResult, ScoreComponent, allowedTierMatchupPhrase } from './util';
+import { compositeLean, CompositeResult, ScoreComponent } from './util';
 import { isDivisionGame } from '../lib/divisions';
 
 export interface RusherVsMyTier {
@@ -68,7 +68,7 @@ export async function analyzeQb(
       label: `${opp} pass defense vs QB — this season`,
       percentile: thisSeasonAllowed.percentileAgainstPosition,
       weight: 3,
-      detail: `${thisSeasonAllowed.perGame.pprPoints} fantasy pts/gm allowed to opposing QBs this season — ${allowedTierMatchupPhrase(thisSeasonAllowed.tier)}, ${thisSeasonAllowed.perGame.passYards} pass yd/gm, ${thisSeasonAllowed.perGame.passTd} pass TD/gm, over ${thisSeasonAllowed.games} game(s)`,
+      detail: allowedDetail(thisSeasonAllowed, 'QB', 'this season'),
       sampleSize: thisSeasonAllowed.games,
       // No key here deliberately: a QB's pass defense faced is a team-wide secondary+rush
       // blend with no single individual stat to swap it for — the pass-rush component below
@@ -80,7 +80,7 @@ export async function analyzeQb(
       label: `${opp} pass defense vs QB — last season`,
       percentile: lastSeasonAllowed.percentileAgainstPosition,
       weight: thisSeasonAllowed && thisSeasonAllowed.games >= 5 ? 1 : 2,
-      detail: `${lastSeasonAllowed.perGame.pprPoints} fantasy pts/gm allowed to opposing QBs last season — ${allowedTierMatchupPhrase(lastSeasonAllowed.tier)}, full season`,
+      detail: allowedDetail(lastSeasonAllowed, 'QB', 'last season'),
       sampleSize: lastSeasonAllowed.games,
     });
   }

@@ -175,12 +175,15 @@ export function projectRealStats(
     ),
     // Interceptions run the other way: a favorable matchup (high compositePct) should project
     // FEWER picks, not more, so this feeds the inverted percentile into the same formula.
-    projectStat(
-      'interceptions',
-      'Interceptions',
-      recentAvg(games, (g) => g.statline.interceptions),
-      100 - compositePct,
-      spread(games, (g) => g.statline.interceptions),
-    ),
+    {
+      ...projectStat(
+        'interceptions',
+        'Interceptions',
+        recentAvg(games, (g) => g.statline.interceptions),
+        100 - compositePct,
+        spread(games, (g) => g.statline.interceptions),
+      ),
+      inverted: true,
+    },
   ];
 }

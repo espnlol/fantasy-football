@@ -15,10 +15,13 @@ import { currentSeason, currentWeek, Datasets } from './lib/datasets';
 import { getInjuryStatus, applyInjuryToResult, InjuryStatus } from './matchup/injury';
 import { seasonGameLog, projectRealStats } from './matchup/realStats';
 import { CompositeResult } from './matchup/util';
+import { GameWeather } from './lib/weather';
 
 const DATA_DIR = path.join(__dirname, '..', 'public', 'player-data');
 
 interface GameCardLike {
+  week: number;
+  weather: GameWeather | null;
   injuryStatus: InjuryStatus | null;
   baseRecommendation: CompositeResult;
   recommendation: CompositeResult;
@@ -53,7 +56,9 @@ async function main(): Promise<void> {
     let fileChanged = false;
 
     for (const entry of entries) {
-      const freshInjury = await getInjuryStatus(entry.player.gsisId, season, currentWk, true);
+      // Same report the full pipeline reads: this team's latest one as of the player's next game.
+      const nextWeek = entry.upcomingGames[0]?.week ?? currentWk;
+      const freshInjury = await getInjuryStatus(entry.player.gsisId, entry.player.team, season, nextWeek, true);
       let seasonGamesCache: Awaited<ReturnType<typeof seasonGameLog>> | null = null;
 
       for (const game of entry.upcomingGames) {
@@ -71,7 +76,9 @@ async function main(): Promise<void> {
         const recommendation = applyInjuryToResult(game.baseRecommendation, freshInjury);
         game.injuryStatus = freshInjury;
         game.recommendation = recommendation;
-        game.projections = projectRealStats(entry.player.position, seasonGamesCache, recommendation.score);
+        // Keep the forecast-based passing/receiving adjustment the full pipeline applied — dropping
+        // `weather` here silently undid it on every injury refresh.
+        game.projections = projectRealStats(entry.player.position, seasonGamesCache, recommendation.score, game.weather);
       }
     }
 

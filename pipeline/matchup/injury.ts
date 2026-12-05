@@ -1,4 +1,5 @@
 import { Datasets } from '../lib/datasets';
+import { normalizeTeam } from '../lib/teams';
 import { addComponent, CompositeResult, ScoreComponent } from './util';
 
 export interface InjuryStatus {
@@ -10,15 +11,34 @@ export interface InjuryStatus {
   asOfWeek: number;
 }
 
+/** Oldest team report still treated as current — covers a bye week (teams on bye file no report)
+ * or a Thursday game (the next week's report doesn't start until Wednesday). */
+const MAX_REPORT_AGE_WEEKS = 2;
+
 /** The official weekly report, not a Twitter/beat-reporter feed — see Methodology for why.
  * `force` bypasses the injuries dataset's cache (2hr TTL) for an on-demand refresh — see
- * update-injuries.ts, which re-checks this without redoing the rest of the pipeline. */
-export async function getInjuryStatus(gsisId: string, season: number, week: number, force = false): Promise<InjuryStatus | null> {
+ * update-injuries.ts, which re-checks this without redoing the rest of the pipeline.
+ *
+ * Reads only the player's TEAM's most recent report (at or before `week`): a player who was
+ * listed weeks ago and has since dropped off the report has recovered, so an old "Out (week 9)"
+ * row must not keep showing as his current status. Not on that latest report = no designation. */
+export async function getInjuryStatus(
+  gsisId: string,
+  team: string,
+  season: number,
+  week: number,
+  force = false,
+): Promise<InjuryStatus | null> {
   const { rows } = await Datasets.injuries(season, force);
-  const candidates = rows.filter((r) => r.gsis_id === gsisId && Number(r.week) <= week);
-  if (candidates.length === 0) return null;
-  candidates.sort((a, b) => Number(b.week) - Number(a.week));
-  const latest = candidates[0];
+  const myTeam = normalizeTeam(team);
+  let reportWeek = 0;
+  for (const r of rows) {
+    const wk = Number(r.week);
+    if (wk <= week && wk > reportWeek && normalizeTeam(r.team) === myTeam) reportWeek = wk;
+  }
+  if (reportWeek === 0 || reportWeek < week - MAX_REPORT_AGE_WEEKS) return null;
+  const latest = rows.find((r) => r.gsis_id === gsisId && Number(r.week) === reportWeek);
+  if (!latest) return null;
   return {
     status: latest.report_status || 'Healthy',
     primaryInjury: latest.report_primary_injury || latest.practice_primary_injury || null,

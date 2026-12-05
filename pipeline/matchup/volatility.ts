@@ -88,6 +88,14 @@ export async function buildVolatilityContext(season: number): Promise<Volatility
   return { playerCv, playerCvByPosition, teamAllowedCv, teamAllowedCvByPosition };
 }
 
+/** 1st, 2nd, 3rd, 11th, 21st... — the detail text used to print "82th", "1th". */
+function ordinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  const suffix = n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';
+  return `${n}${suffix}`;
+}
+
 export type VolatilityTier = 'Boom/Bust' | 'Swingy' | 'Moderate' | 'Steady';
 
 export interface VolatilityRead {
@@ -130,8 +138,8 @@ export function volatilityRead(ctx: VolatilityContext, gsisId: string, position:
   else tier = 'Steady';
 
   const detailParts: string[] = [];
-  if (playerPercentile != null) detailParts.push(`own week-to-week swing: ${Math.round(playerPercentile)}th pct at ${position}`);
-  if (matchupPercentile != null) detailParts.push(`${opponent}'s own inconsistency allowing to ${position}: ${Math.round(matchupPercentile)}th pct`);
+  if (playerPercentile != null) detailParts.push(`own week-to-week swing: ${ordinal(Math.round(playerPercentile))} percentile at ${position}`);
+  if (matchupPercentile != null) detailParts.push(`${opponent}'s own inconsistency allowing to ${position}: ${ordinal(Math.round(matchupPercentile))} percentile`);
   const detail = detailParts.length > 0 ? detailParts.join('; ') + '.' : 'Not enough games yet to read volatility.';
 
   return { tier, label: TIER_LABEL[tier], combinedPercentile: combined, playerPercentile, matchupPercentile, detail };

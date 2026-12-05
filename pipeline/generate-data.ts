@@ -36,7 +36,7 @@ async function buildPayload(player: PlayerCandidate, games: CsvRow[], season: nu
           ? { position: 'QB' as const, report: await analyzeQb(player.gsisId, player.name, player.team, opp.opponent, season, week) }
           : { position: 'TE' as const, report: await analyzeTe(player.gsisId, player.name, player.team, opp.opponent, season, week) };
 
-  const injury = await getInjuryStatus(player.gsisId, season, week);
+  const injury = await getInjuryStatus(player.gsisId, player.team, season, week);
   let recommendation = applyInjuryToResult(base.report.recommendation, injury);
 
   // Snap-share trend is a role-change proxy; a starting QB's snap share barely moves outside of a benching (which
