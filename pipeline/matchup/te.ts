@@ -5,7 +5,7 @@ import { playerVsOpponentHistory, summarizeHistory, GameLine, HistorySummary } f
 import { allowedSplitForTeam, recentAllowed, AllowedSplit } from './opponentAllowed';
 import { topLinebackerSafetyCoverage, CoverageSummary } from './coverage';
 import { getDefensiveCoordinator, DcInfo } from './coordinators';
-import { compositeLean, CompositeResult, ScoreComponent } from './util';
+import { compositeLean, CompositeResult, ScoreComponent, allowedTierMatchupPhrase } from './util';
 
 export interface QbSection {
   name: string;
@@ -65,7 +65,7 @@ export async function analyzeTe(
       label: `${opp} pass defense vs TE — this season`,
       percentile: thisSeasonAllowed.percentileAgainstPosition,
       weight: 3,
-      detail: `${thisSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to TEs (${thisSeasonAllowed.tier}), ${thisSeasonAllowed.perGame.targets} tgt/gm, over ${thisSeasonAllowed.games} game(s)`,
+      detail: `${thisSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to TEs this season — ${allowedTierMatchupPhrase(thisSeasonAllowed.tier)}, ${thisSeasonAllowed.perGame.targets} tgt/gm, over ${thisSeasonAllowed.games} game(s)`,
       sampleSize: thisSeasonAllowed.games,
       key: 'oppAllowed',
     });
@@ -75,7 +75,7 @@ export async function analyzeTe(
       label: `${opp} pass defense vs TE — last season`,
       percentile: lastSeasonAllowed.percentileAgainstPosition,
       weight: thisSeasonAllowed && thisSeasonAllowed.games >= 5 ? 1 : 2,
-      detail: `${lastSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to TEs (${lastSeasonAllowed.tier}), full season`,
+      detail: `${lastSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to TEs last season — ${allowedTierMatchupPhrase(lastSeasonAllowed.tier)}, full season`,
       sampleSize: lastSeasonAllowed.games,
     });
   }

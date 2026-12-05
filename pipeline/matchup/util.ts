@@ -21,6 +21,23 @@ export function tierFromPercentile(pct: number): Tier {
   return 'Poor';
 }
 
+/**
+ * Phrases an "allowed to position" Tier (opponentAllowed.ts's percentileAgainstPosition: higher =
+ * this defense allows MORE production = a more favorable matchup) in plain matchup-direction
+ * words. Reusing the bare Elite/Good/.../Poor label here reads backwards — "Below Average" sounds
+ * like a knock on the defense (implying a weak defense, a good matchup), when the tier is actually
+ * built the other way: it already IS the matchup read, so "Below Average" means a below-average
+ * (tough) matchup, not a below-average defense. Spell out the direction instead of reusing the tier
+ * word, so there's nothing left to misread.
+ */
+export function allowedTierMatchupPhrase(tier: Tier): string {
+  if (tier === 'Elite') return 'a great matchup';
+  if (tier === 'Good') return 'a good matchup';
+  if (tier === 'Average') return 'an even matchup';
+  if (tier === 'Below Average') return 'a tough matchup';
+  return 'a very tough matchup';
+}
+
 export interface ScoreComponent {
   label: string;
   /** 0-100, higher = more favorable for the fantasy player being evaluated. */

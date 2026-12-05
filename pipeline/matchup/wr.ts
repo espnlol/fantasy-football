@@ -5,7 +5,7 @@ import { playerVsOpponentHistory, summarizeHistory, GameLine, HistorySummary } f
 import { allowedSplitForTeam, recentAllowed, AllowedSplit } from './opponentAllowed';
 import { startingCornerbackCoverage, CoverageSummary } from './coverage';
 import { getDefensiveCoordinator, DcInfo } from './coordinators';
-import { compositeLean, CompositeResult, ScoreComponent } from './util';
+import { compositeLean, CompositeResult, ScoreComponent, allowedTierMatchupPhrase } from './util';
 
 export interface QbSection {
   name: string;
@@ -64,7 +64,7 @@ export async function analyzeWr(
       label: `${opp} pass defense vs WR — this season`,
       percentile: thisSeasonAllowed.percentileAgainstPosition,
       weight: 3,
-      detail: `${thisSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to WRs (${thisSeasonAllowed.tier}), ${thisSeasonAllowed.perGame.targets} tgt/gm, over ${thisSeasonAllowed.games} game(s)`,
+      detail: `${thisSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to WRs this season — ${allowedTierMatchupPhrase(thisSeasonAllowed.tier)}, ${thisSeasonAllowed.perGame.targets} tgt/gm, over ${thisSeasonAllowed.games} game(s)`,
       sampleSize: thisSeasonAllowed.games,
       key: 'oppAllowed',
     });
@@ -74,7 +74,7 @@ export async function analyzeWr(
       label: `${opp} pass defense vs WR — last season`,
       percentile: lastSeasonAllowed.percentileAgainstPosition,
       weight: thisSeasonAllowed && thisSeasonAllowed.games >= 5 ? 1 : 2,
-      detail: `${lastSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to WRs (${lastSeasonAllowed.tier}), full season`,
+      detail: `${lastSeasonAllowed.perGame.pprPoints} PPR pts/gm allowed to WRs last season — ${allowedTierMatchupPhrase(lastSeasonAllowed.tier)}, full season`,
       sampleSize: lastSeasonAllowed.games,
     });
   }

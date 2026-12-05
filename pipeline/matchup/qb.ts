@@ -5,7 +5,7 @@ import { allowedSplitForTeam, recentAllowed, AllowedSplit } from './opponentAllo
 import { oLineTierForTeam, OlineTier } from './oline';
 import { passRushProductionForTeam, PassRusherSummary, TierBucket } from './passRush';
 import { getDefensiveCoordinator, DcInfo } from './coordinators';
-import { compositeLean, CompositeResult, ScoreComponent } from './util';
+import { compositeLean, CompositeResult, ScoreComponent, allowedTierMatchupPhrase } from './util';
 
 export interface RusherVsMyTier {
   name: string;
@@ -67,7 +67,7 @@ export async function analyzeQb(
       label: `${opp} pass defense vs QB — this season`,
       percentile: thisSeasonAllowed.percentileAgainstPosition,
       weight: 3,
-      detail: `${thisSeasonAllowed.perGame.pprPoints} fantasy pts/gm allowed to opposing QBs (${thisSeasonAllowed.tier}), ${thisSeasonAllowed.perGame.passYards} pass yd/gm, ${thisSeasonAllowed.perGame.passTd} pass TD/gm, over ${thisSeasonAllowed.games} game(s)`,
+      detail: `${thisSeasonAllowed.perGame.pprPoints} fantasy pts/gm allowed to opposing QBs this season — ${allowedTierMatchupPhrase(thisSeasonAllowed.tier)}, ${thisSeasonAllowed.perGame.passYards} pass yd/gm, ${thisSeasonAllowed.perGame.passTd} pass TD/gm, over ${thisSeasonAllowed.games} game(s)`,
       sampleSize: thisSeasonAllowed.games,
       // No key here deliberately: a QB's pass defense faced is a team-wide secondary+rush
       // blend with no single individual stat to swap it for — the pass-rush component below
@@ -79,7 +79,7 @@ export async function analyzeQb(
       label: `${opp} pass defense vs QB — last season`,
       percentile: lastSeasonAllowed.percentileAgainstPosition,
       weight: thisSeasonAllowed && thisSeasonAllowed.games >= 5 ? 1 : 2,
-      detail: `${lastSeasonAllowed.perGame.pprPoints} fantasy pts/gm allowed to opposing QBs (${lastSeasonAllowed.tier}), full season`,
+      detail: `${lastSeasonAllowed.perGame.pprPoints} fantasy pts/gm allowed to opposing QBs last season — ${allowedTierMatchupPhrase(lastSeasonAllowed.tier)}, full season`,
       sampleSize: lastSeasonAllowed.games,
     });
   }
