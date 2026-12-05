@@ -113,14 +113,23 @@ export function projectStat(
 ): StatProjection {
   const mult = percentileToMultiplier(compositePct);
   const mid = baseline * mult;
-  const s = clamp(spread, 0.12, 0.9);
+  const s = clamp(spread, 0.05, 0.3);
+  // The matchup multiplier (0.7-1.3x) and the volatility spread can each push toward the same
+  // edge — without a guardrail, a favorable matchup on a genuinely boom/bust player could compound
+  // to +/-69% of the player's own season average, which stops looking like a prediction for THIS
+  // player. Cap both edges to within 35% of their own raw baseline no matter how the two factors
+  // combine; this only ever pulls an extreme edge in, never widens an already-tighter one.
+  const rawLow = mid * (1 - s);
+  const rawHigh = mid * (1 + s);
+  const capLow = baseline * 0.65;
+  const capHigh = baseline * 1.35;
   return {
     stat,
     label,
     unit,
     baseline: roundStat(baseline),
-    low: roundStat(Math.max(0, mid * (1 - s))),
+    low: roundStat(Math.max(0, rawLow, capLow)),
     mid: roundStat(mid),
-    high: roundStat(mid * (1 + s)),
+    high: roundStat(Math.min(rawHigh, capHigh)),
   };
 }
