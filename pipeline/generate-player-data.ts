@@ -3,9 +3,11 @@
  * games — not the cross-team grid's hypothetical "what if they played every team" scan. This is
  * the data behind the player-centric view: pick your team, pick a player from its roster, pick
  * one of their upcoming real opponents, see one full prediction card (real per-game stat
- * projections, not fantasy points; named comparison players who've actually faced that opponent
- * this season; injuries; and roof/stadium context, with a live forecast (lib/weather.ts) for
- * outdoor games within Open-Meteo's ~15-day horizon). Writes one JSON file per team to
+ * projections (their range width driven by the player's own real game-to-game spread, not a fixed
+ * percentage — see matchup/volatility.ts), a boom/bust volatility read replacing a plain
+ * favorable/unfavorable matchup label; named comparison players who've actually faced that
+ * opponent this season; injuries; and roof/stadium context, with a live forecast (lib/weather.ts)
+ * for outdoor games within Open-Meteo's ~15-day horizon). Writes one JSON file per team to
  * public/player-data/.
  */
 import fs from 'node:fs';
@@ -25,6 +27,7 @@ import { getUsageTrend, usageTrendComponent, UsageTrend } from './matchup/usageT
 import { addComponent, CompositeResult } from './matchup/util';
 import { seasonGameLog, caliberMetric, projectRealStats } from './matchup/realStats';
 import { comparisonPlayersVsOpponent, ComparisonPlayer } from './matchup/comparisonPlayers';
+import { buildVolatilityContext, volatilityRead, VolatilityContext, VolatilityRead } from './matchup/volatility';
 
 const OUT_DIR = path.join(__dirname, '..', 'public', 'player-data');
 const TRACKED_POSITIONS = ['WR', 'RB', 'QB', 'TE'];
@@ -49,6 +52,7 @@ interface GameCard extends Omit<FullReport, 'recommendation'> {
   stadium: string | null;
   weather: GameWeather | null;
   injuryStatus: InjuryStatus | null;
+  volatility: VolatilityRead;
   recommendation: CompositeResult;
   projections: ReturnType<typeof projectRealStats>;
   comparisonPlayers: ComparisonPlayer[];
@@ -65,6 +69,7 @@ async function buildPlayerEntry(
   season: number,
   currentWk: number,
   depthChart: Map<string, Map<string, DepthSlot>>,
+  volatilityCtx: VolatilityContext,
 ): Promise<PlayerEntry | null> {
   const upcoming = await upcomingGamesForTeam(player.team, season, MAX_UPCOMING_GAMES);
   if (upcoming.length === 0) return null;
@@ -97,6 +102,8 @@ async function buildPlayerEntry(
     const weather =
       isOutdoors && game.gameDate ? await forecastForGame(hostTeam, game.gameDate, game.gameTime) : null;
 
+    const volatility = volatilityRead(volatilityCtx, player.gsisId, player.position as 'WR' | 'RB' | 'QB' | 'TE', game.opponent);
+
     const { recommendation: _drop, ...reportRest } = report as FullReport & { recommendation: CompositeResult };
     games.push({
       ...reportRest,
@@ -108,6 +115,7 @@ async function buildPlayerEntry(
       stadium: game.stadium,
       weather,
       injuryStatus: injury,
+      volatility,
       recommendation,
       projections: projectRealStats(player.position as 'WR' | 'RB' | 'QB' | 'TE', seasonGames, recommendation.score),
       comparisonPlayers,
@@ -132,6 +140,7 @@ async function main(): Promise<void> {
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
   const depthChart = await offenseDepthChart(season);
+  const volatilityCtx = await buildVolatilityContext(season);
   const players = await listRosterPlayers(season, TRACKED_POSITIONS);
   const teams = [...new Set(players.map((p) => normalizeTeam(p.team)))].sort();
   console.log(`${players.length} players, ${teams.length} teams.`);
@@ -143,7 +152,7 @@ async function main(): Promise<void> {
   for (const [i, player] of players.entries()) {
     process.stdout.write(`\r[${i + 1}/${players.length}] ${player.name.padEnd(28)}`);
     try {
-      const entry = await buildPlayerEntry(player, season, currentWk, depthChart);
+      const entry = await buildPlayerEntry(player, season, currentWk, depthChart, volatilityCtx);
       if (!entry) {
         excluded++;
         continue;

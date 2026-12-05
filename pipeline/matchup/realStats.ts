@@ -3,6 +3,7 @@ import { num } from '../lib/csv';
 import { normalizeTeam } from '../lib/teams';
 import { GameLine } from './history';
 import { StatProjection, projectStat } from './util';
+import { coefficientOfVariation, spreadFromCv } from './volatility';
 
 /** Every one of a player's own regular-season games this season, any opponent — the baseline a
  * real-stat prediction scales (as opposed to playerVsOpponentHistory, which is filtered to one
@@ -43,6 +44,13 @@ function avg(games: GameLine[], pick: (g: GameLine) => number): number {
   return Math.round((games.reduce((s, g) => s + pick(g), 0) / games.length) * 10) / 10;
 }
 
+/** This exact stat's own game-to-game spread (not the position's single caliber metric) — a
+ * player can have a steady target share but spiky yards, so each projected stat gets its own
+ * boom/bust-calibrated range instead of one width applied everywhere. */
+function spread(games: GameLine[], pick: (g: GameLine) => number): number {
+  return spreadFromCv(coefficientOfVariation(games.map(pick)));
+}
+
 /** The one real-stat metric this project uses as a position's "caliber" ranking — receiving
  * yards for WR/TE, scrimmage yards for RB, passing yards for QB. Not a fantasy-points metric:
  * picked to answer "how good is this player at the thing their position does," not "how many
@@ -60,25 +68,37 @@ export function caliberMetric(position: 'WR' | 'RB' | 'QB' | 'TE', games: GameLi
 export function projectRealStats(position: 'WR' | 'RB' | 'QB' | 'TE', games: GameLine[], compositePct: number): StatProjection[] {
   if (position === 'WR' || position === 'TE') {
     return [
-      projectStat('receptions', 'Receptions', avg(games, (g) => g.statline.receptions), compositePct),
-      projectStat('recYards', 'Receiving yards', avg(games, (g) => g.statline.recYards), compositePct),
-      projectStat('recTd', 'Receiving TDs', avg(games, (g) => g.statline.recTd), compositePct),
+      projectStat('receptions', 'Receptions', avg(games, (g) => g.statline.receptions), compositePct, spread(games, (g) => g.statline.receptions)),
+      projectStat('recYards', 'Receiving yards', avg(games, (g) => g.statline.recYards), compositePct, spread(games, (g) => g.statline.recYards)),
+      projectStat('recTd', 'Receiving TDs', avg(games, (g) => g.statline.recTd), compositePct, spread(games, (g) => g.statline.recTd)),
     ];
   }
   if (position === 'RB') {
     return [
-      projectStat('carries', 'Carries', avg(games, (g) => g.statline.carries), compositePct),
-      projectStat('rushYards', 'Rushing yards', avg(games, (g) => g.statline.rushYards), compositePct),
-      projectStat('recYards', 'Receiving yards', avg(games, (g) => g.statline.recYards), compositePct),
-      projectStat('totalTd', 'Total TDs', avg(games, (g) => g.statline.rushTd + g.statline.recTd), compositePct),
+      projectStat('carries', 'Carries', avg(games, (g) => g.statline.carries), compositePct, spread(games, (g) => g.statline.carries)),
+      projectStat('rushYards', 'Rushing yards', avg(games, (g) => g.statline.rushYards), compositePct, spread(games, (g) => g.statline.rushYards)),
+      projectStat('recYards', 'Receiving yards', avg(games, (g) => g.statline.recYards), compositePct, spread(games, (g) => g.statline.recYards)),
+      projectStat(
+        'totalTd',
+        'Total TDs',
+        avg(games, (g) => g.statline.rushTd + g.statline.recTd),
+        compositePct,
+        spread(games, (g) => g.statline.rushTd + g.statline.recTd),
+      ),
     ];
   }
   return [
-    projectStat('attempts', 'Pass attempts', avg(games, (g) => g.statline.attempts), compositePct),
-    projectStat('passYards', 'Passing yards', avg(games, (g) => g.statline.passYards), compositePct),
-    projectStat('passTd', 'Passing TDs', avg(games, (g) => g.statline.passTd), compositePct),
+    projectStat('attempts', 'Pass attempts', avg(games, (g) => g.statline.attempts), compositePct, spread(games, (g) => g.statline.attempts)),
+    projectStat('passYards', 'Passing yards', avg(games, (g) => g.statline.passYards), compositePct, spread(games, (g) => g.statline.passYards)),
+    projectStat('passTd', 'Passing TDs', avg(games, (g) => g.statline.passTd), compositePct, spread(games, (g) => g.statline.passTd)),
     // Interceptions run the other way: a favorable matchup (high compositePct) should project
     // FEWER picks, not more, so this feeds the inverted percentile into the same formula.
-    projectStat('interceptions', 'Interceptions', avg(games, (g) => g.statline.interceptions), 100 - compositePct),
+    projectStat(
+      'interceptions',
+      'Interceptions',
+      avg(games, (g) => g.statline.interceptions),
+      100 - compositePct,
+      spread(games, (g) => g.statline.interceptions),
+    ),
   ];
 }

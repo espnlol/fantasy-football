@@ -103,16 +103,24 @@ export function percentileToMultiplier(percentile: number): number {
   return 0.7 + (clamp(percentile, 0, 100) / 100) * 0.6;
 }
 
-export function projectStat(stat: string, label: string, baseline: number, compositePct: number, unit?: string): StatProjection {
+export function projectStat(
+  stat: string,
+  label: string,
+  baseline: number,
+  compositePct: number,
+  spread = 0.15,
+  unit?: string,
+): StatProjection {
   const mult = percentileToMultiplier(compositePct);
   const mid = baseline * mult;
+  const s = clamp(spread, 0.12, 0.9);
   return {
     stat,
     label,
     unit,
     baseline: roundStat(baseline),
-    low: roundStat(mid * 0.85),
+    low: roundStat(Math.max(0, mid * (1 - s))),
     mid: roundStat(mid),
-    high: roundStat(mid * 1.15),
+    high: roundStat(mid * (1 + s)),
   };
 }
