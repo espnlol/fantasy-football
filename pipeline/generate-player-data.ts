@@ -28,6 +28,7 @@ import { addComponent, CompositeResult } from './matchup/util';
 import { seasonGameLog, caliberMetric, projectRealStats, anytimeTdChance, AnytimeTd, recentAvg } from './matchup/realStats';
 import { MODEL, Pos, applyModelWeights } from './matchup/model';
 import { buildProjectionContext, peerMean, ProjectionContext } from './matchup/projectionContext';
+import { buildTeamRedZoneTotals, redZoneProfile, RedZoneProfile, TeamRedZoneTotals } from './matchup/redZone';
 import { comparisonPlayersVsOpponent, ComparisonPlayer } from './matchup/comparisonPlayers';
 import { buildVolatilityContext, volatilityRead, VolatilityContext, VolatilityRead } from './matchup/volatility';
 
@@ -75,6 +76,8 @@ interface PlayerEntry {
   /** Set when the depth chart has him as the starter but his season numbers come mostly from a
    * smaller role (a backup QB who just took over) — his projections will run low. */
   newRole: string | null;
+  /** Share of his team's red-zone looks, season and last 4 games, with his rank at the position. */
+  redZone: RedZoneProfile;
   upcomingGames: GameCard[];
 }
 
@@ -85,6 +88,7 @@ async function buildPlayerEntry(
   depthChart: Map<string, Map<string, DepthSlot>>,
   volatilityCtx: VolatilityContext,
   projCtx: ProjectionContext,
+  rzTotals: TeamRedZoneTotals,
 ): Promise<PlayerEntry | null> {
   const upcoming = await upcomingGamesForTeam(player.team, season, MAX_UPCOMING_GAMES);
   if (upcoming.length === 0) return null;
@@ -152,8 +156,17 @@ async function buildPlayerEntry(
     depthChart: depthSlot,
     designatedToReturn: player.designatedToReturn,
     newRole,
+    redZone: redZoneProfile(seasonGames, rzTotals, player.position),
     upcomingGames: games,
   };
+}
+
+/** The red-zone share that matters at each position: receivers' share of red-zone targets,
+ * running backs' share of all red-zone looks, quarterbacks' share of red-zone carries. */
+function headlineRedZoneShare(pos: string): (w: RedZoneProfile['season']) => number | null {
+  if (pos === 'WR' || pos === 'TE') return (w) => w.targetShare;
+  if (pos === 'QB') return (w) => w.carryShare;
+  return (w) => w.share;
 }
 
 /** A depth-chart starter whose own volume is under half a typical regular's at the position. */
@@ -178,6 +191,7 @@ async function main(): Promise<void> {
   const depthChart = await offenseDepthChart(season);
   const volatilityCtx = await buildVolatilityContext(season);
   const projCtx = await buildProjectionContext(season);
+  const rzTotals = await buildTeamRedZoneTotals(season);
   const players = await listActiveRosterPlayers(season, TRACKED_POSITIONS);
   const teams = [...new Set(players.map((p) => normalizeTeam(p.team)))].sort();
   console.log(`${players.length} players, ${teams.length} teams.`);
@@ -189,7 +203,7 @@ async function main(): Promise<void> {
   for (const [i, player] of players.entries()) {
     process.stdout.write(`\r[${i + 1}/${players.length}] ${player.name.padEnd(28)}`);
     try {
-      const entry = await buildPlayerEntry(player, season, currentWk, depthChart, volatilityCtx, projCtx);
+      const entry = await buildPlayerEntry(player, season, currentWk, depthChart, volatilityCtx, projCtx, rzTotals);
       if (!entry) {
         excluded++;
         continue;
@@ -201,6 +215,32 @@ async function main(): Promise<void> {
     }
   }
   process.stdout.write('\n');
+
+  // Rank every tracked player's season red-zone share within his position, then write the
+  // leaderboard file the "Red zone leaders" tab reads.
+  const allEntries = [...byTeam.values()].flat();
+  for (const pos of TRACKED_POSITIONS) {
+    const metric = headlineRedZoneShare(pos);
+    const ranked = allEntries
+      .filter((e) => e.player.position === pos && metric(e.redZone.season) != null)
+      .sort((a, b) => (metric(b.redZone.season) ?? 0) - (metric(a.redZone.season) ?? 0));
+    ranked.forEach((e, i) => {
+      e.redZone.positionRank = i + 1;
+      e.redZone.positionCount = ranked.length;
+    });
+  }
+  const leaderboard = allEntries
+    .filter((e) => e.redZone.season.share != null)
+    .map((e) => ({
+      gsisId: e.player.gsisId,
+      name: e.player.name,
+      position: e.player.position,
+      team: normalizeTeam(e.player.team),
+      depth: e.depthChart ? `${e.depthChart.posAbb}${e.depthChart.rank}` : null,
+      ...e.redZone,
+    }))
+    .sort((a, b) => (b.season.share ?? 0) - (a.season.share ?? 0));
+  fs.writeFileSync(path.join(OUT_DIR, 'redzone.json'), JSON.stringify({ season, generatedAt: new Date().toISOString(), players: leaderboard }));
 
   let totalBytes = 0;
   const teamNextGame: Record<string, { opponent: string; week: number; homeAway: 'home' | 'away'; gameDate: string | null }> = {};
