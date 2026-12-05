@@ -23,7 +23,37 @@ const SCHEDULE_TIMEZONE = 'America/New_York';
  * missing stadium coordinates, a date outside the forecast horizon, or a failed/malformed request
  * — callers must treat this as "no live forecast available," never throw.
  */
-export async function forecastForGame(team: string, gameDateISO: string, gameTime: string | null): Promise<GameWeather | null> {
+/** One forecast per game, shared by every player card for that game. Requesting it once per player
+ * (hundreds of identical calls) got some of them throttled, so players in the SAME game came out
+ * with and without the forecast — and with and without its wind/cold adjustment. */
+const forecastCache = new Map<string, Promise<GameWeather | null>>();
+
+export function forecastForGame(team: string, gameDateISO: string, gameTime: string | null): Promise<GameWeather | null> {
+  const key = `${normalizeTeam(team)}|${gameDateISO}|${gameTime ?? ''}`;
+  let pending = forecastCache.get(key);
+  if (!pending) {
+    pending = fetchForecast(team, gameDateISO, gameTime);
+    forecastCache.set(key, pending);
+  }
+  return pending;
+}
+
+async function fetchJsonWithRetry(url: string, attempts = 4): Promise<any | null> {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return await res.json();
+      // Only a throttle or a server hiccup is worth retrying; anything else won't change.
+      if (res.status !== 429 && res.status < 500) return null;
+    } catch {
+      // network blip: retry below
+    }
+    await new Promise((r) => setTimeout(r, 750 * 2 ** i));
+  }
+  return null;
+}
+
+async function fetchForecast(team: string, gameDateISO: string, gameTime: string | null): Promise<GameWeather | null> {
   const coords = STADIUM_COORDS[normalizeTeam(team)];
   if (!coords) return null;
 
@@ -38,14 +68,8 @@ export async function forecastForGame(team: string, gameDateISO: string, gameTim
     `&temperature_unit=fahrenheit&wind_speed_unit=mph` +
     `&start_date=${gameDateISO}&end_date=${gameDateISO}&timezone=${encodeURIComponent(SCHEDULE_TIMEZONE)}`;
 
-  let data: any;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    data = await res.json();
-  } catch {
-    return null;
-  }
+  const data = await fetchJsonWithRetry(url);
+  if (!data) return null;
 
   const hours: string[] = data?.hourly?.time ?? [];
   const temps: number[] = data?.hourly?.temperature_2m ?? [];
