@@ -2,7 +2,7 @@ import { Datasets } from '../lib/datasets';
 import { GameLine } from './history';
 import { StatProjection, projectStat, percentileToMultiplier, roundStat } from './util';
 import { coefficientOfVariation, spreadFromCv } from './volatility';
-import { GameWeather, passingEfficiencyMultiplier } from '../lib/weather';
+import { GameWeather, passingEfficiencyMultiplier, rainMultiplier } from '../lib/weather';
 import { LEGACY_MODEL, ModelParams, Pos, recentAvg, rowToGameLine } from './model';
 import { ProjectionContext, TYPICAL_SHRINK_GAMES, peerMean } from './projectionContext';
 import { VolumeBoost, boostDelta } from './vacancy';
@@ -160,7 +160,10 @@ export function projectRealStats(
     const factor = def.defense && defense?.[def.stat] ? defense[def.stat]!.factor : 1;
     const delta = boostDelta(def.stat, opts?.boost, games);
     const midBaseline =
-      (modelBaseline(position, def, games, params, ctx) + delta) * Math.pow(factor, params.defenseStrength) * (def.weather ? windChillMult : 1);
+      (modelBaseline(position, def, games, params, ctx) + delta) *
+      Math.pow(factor, params.defenseStrength) *
+      (def.weather ? windChillMult : 1) *
+      rainMultiplier(def.stat, weather ?? null);
     const pct = def.inverted ? 100 - compositePct : compositePct;
     // With a teammate out, the range caps are measured against the bigger workload, while the
     // "recent X/gm" label keeps showing the player's own real average.
