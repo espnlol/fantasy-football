@@ -86,6 +86,31 @@ export function teamVacancyBoosts(teammates: TeammateLite[]): Map<string, Volume
   return boosts;
 }
 
+export interface QbOut {
+  /** 0-1: Out 1, Doubtful 0.75. */
+  weight: number;
+  name: string;
+  status: string;
+}
+
+/** The team's starting QB, if he's Out or Doubtful: the QB who played in one of the team's last
+ * two games with the most pass attempts over his last 4 (15+ a game) — the same definition the
+ * backtest measured the receiver effect with. */
+export function startingQbOut(teammates: TeammateLite[]): QbOut | null {
+  const teamLastWeek = Math.max(0, ...teammates.flatMap((t) => t.games.map((g) => g.week)));
+  let starter: { t: TeammateLite; att: number } | null = null;
+  for (const t of teammates) {
+    if (t.position !== 'QB' || t.games.length === 0) continue;
+    const lastWeek = Math.max(...t.games.map((g) => g.week));
+    if (lastWeek < teamLastWeek - 1) continue;
+    const att = recentAvg(last4(t.games), (g) => g.statline.attempts, Infinity);
+    if (att >= 15 && (!starter || att > starter.att)) starter = { t, att };
+  }
+  if (!starter) return null;
+  const weight = outWeight(starter.t.status);
+  return weight > 0 ? { weight, name: starter.t.name, status: starter.t.status! } : null;
+}
+
 /** Per-play efficiency used to turn extra volume into extra yards/TDs, pulled toward league
  * norms so a backup's handful of carries or throws can't produce a wild rate. */
 export function efficiency(games: GameLine[]) {

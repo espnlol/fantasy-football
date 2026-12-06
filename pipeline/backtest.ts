@@ -31,8 +31,10 @@ import { getInjuryStatus, applyInjuryToResult } from './matchup/injury';
 import { getUsageTrend, usageTrendComponent } from './matchup/usageTrend';
 import { addComponent, CompositeResult } from './matchup/util';
 import { seasonGameLog, projectRealStats, anytimeTdChance } from './matchup/realStats';
-import { LEGACY_MODEL, MODEL, TUNED_BASE, ModelParams, applyModelWeights, componentKind, isRegular } from './matchup/model';
+import { LEGACY_MODEL, MODEL, TUNED_BASE, VOLUME_MODEL, ModelParams, applyModelWeights, componentKind, isRegular } from './matchup/model';
 import { buildProjectionContext } from './matchup/projectionContext';
+import { buildLeagueContext, gameContextFor } from './matchup/gameContext';
+import { idCrosswalk, getTopSnapPlayers } from './lib/players';
 
 /** Model settings scored side by side on the same player-games. LEGACY = before the backtest. */
 const VARIANTS: ModelParams[] = [
@@ -41,7 +43,7 @@ const VARIANTS: ModelParams[] = [
   { ...TUNED_BASE, name: 'tuned+defense', defenseStrength: 0.5 },
   { ...TUNED_BASE, name: 'tuned+defense(full)', defenseStrength: 1 },
   { ...TUNED_BASE, name: 'tuned+defense(replaces fantasy-pts defense)', defenseStrength: 0.5, defenseReplacesOppThis: true },
-  { ...TUNED_BASE, name: 'tuned+volume', volumeRecYards: true },
+  VOLUME_MODEL,
   { ...TUNED_BASE, name: 'tuned+defense+volume', defenseStrength: 0.5, volumeRecYards: true },
   { ...TUNED_BASE, name: 'tuned+defense(replaces)+volume', defenseStrength: 0.5, volumeRecYards: true, defenseReplacesOppThis: true },
   MODEL,
@@ -155,6 +157,38 @@ async function main(): Promise<void> {
     cutoffDate = weekGames.map((g) => g.gameday).sort()[0] ?? '9999-12-31';
     clearAllCaches();
     const ctx = await buildProjectionContext(SEASON);
+    const league = await buildLeagueContext(SEASON, week);
+    const { rows: injuryRows } = await Datasets.injuries(SEASON);
+    const crosswalk = await idCrosswalk();
+
+    // Starting QB missed this game (post-hoc, like the vacancy study): a regular passer for the team
+    // in earlier weeks who played one of the team's last two games but has no line this week.
+    const qbOutTeams = new Set<string>();
+    const priorRows = full.rows.filter((r) => Number(r.season) === SEASON && Number(r.week) < week && r.position === 'QB');
+    const thisWeekIds = new Set(full.rows.filter((r) => Number(r.season) === SEASON && Number(r.week) === week).map((r) => r.player_id));
+    const qbAgg = new Map<string, { team: string; att: number; games: number; lastWeek: number }>();
+    for (const r of priorRows) {
+      const k = `${r.player_id}|${normalizeTeam(r.recent_team)}`;
+      const e = qbAgg.get(k) ?? { team: normalizeTeam(r.recent_team), att: 0, games: 0, lastWeek: 0 };
+      e.att += num(r, 'attempts') ?? 0;
+      e.games++;
+      e.lastWeek = Math.max(e.lastWeek, Number(r.week));
+      qbAgg.set(k, e);
+    }
+    for (const [k, e] of qbAgg) {
+      const id = k.split('|')[0];
+      if (e.games >= 3 && e.att / e.games >= 15 && e.lastWeek >= week - 2 && !thisWeekIds.has(id)) qbOutTeams.add(e.team);
+    }
+    // Opponent's top cornerback (most defensive snaps in earlier weeks) on this week's report as Out/Doubtful.
+    const topCbOut = new Map<string, boolean>();
+    const cbOutFor = async (team: string) => {
+      if (topCbOut.has(team)) return topCbOut.get(team)!;
+      const [cb] = await getTopSnapPlayers(team, SEASON, 'CB', 'defense_snaps', 1);
+      const gsis = cb ? crosswalk.byPfrId.get(cb.pfrPlayerId)?.gsis_id : undefined;
+      const out = !!gsis && injuryRows.some((r) => r.gsis_id === gsis && Number(r.week) === week && ['Out', 'Doubtful'].includes(r.report_status));
+      topCbOut.set(team, out);
+      return out;
+    };
 
     const played = full.rows.filter(
       (r) => Number(r.season) === SEASON && Number(r.week) === week && TRACKED.includes(r.position as Pos),
@@ -176,10 +210,11 @@ async function main(): Promise<void> {
         const projections = projectRealStats(pos, prior, rec.score, null);
         const own = report.ownHistoryVsOpponent.summary;
         const hasDefense = ctx.defense[pos].has(opp);
+        const gameCtx = gameContextFor(league, team, opp, pos !== 'QB' && qbOutTeams.has(team), await cbOutFor(opp));
         const variants: Record<string, unknown> = {};
         for (const v of VARIANTS) {
           const vRec = applyInjuryToResult(applyModelWeights(base, pos, v, hasDefense), injury);
-          const opts = { ctx, params: v, opponent: opp };
+          const opts = { ctx, params: v, opponent: opp, qbOut: gameCtx.qbOut ? 1 : 0 };
           const vProj = projectRealStats(pos, prior, vRec.score, null, opts);
           variants[v.name] = {
             score: vRec.score,
@@ -210,6 +245,7 @@ async function main(): Promise<void> {
             regular: isRegular(pos, prior),
             home,
             rest,
+            context: gameCtx,
             variants,
             tdChance,
             prior: prior.map((g) => ({ week: g.week, ...g.statline, totalTd: g.statline.rushTd + g.statline.recTd, ppr: g.pprPoints })),

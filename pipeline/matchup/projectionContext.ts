@@ -52,6 +52,8 @@ export interface ProjectionContext {
   tdRate: Record<Pos, number>;
   rzOppMean: Record<Pos, number>;
   rzConversion: Record<Pos, number>;
+  /** League receiving yards per air yard (WR/TE regulars, this season). */
+  yardsPerAirYard: number;
   peerMeanCache: Map<string, number>;
 }
 
@@ -138,7 +140,16 @@ export async function buildProjectionContext(season: number): Promise<Projection
     }
   }
 
-  return { season, regulars, defense, typicalRatio, tdRate, rzOppMean, rzConversion, peerMeanCache: new Map() };
+  let recYds = 0;
+  let airYds = 0;
+  for (const pos of ['WR', 'TE'] as Pos[]) {
+    for (const games of regulars[pos]) for (const g of games) {
+      recYds += g.statline.recYards;
+      airYds += g.statline.airYards ?? 0;
+    }
+  }
+  const yardsPerAirYard = airYds > 0 ? recYds / airYds : 0;
+  return { season, regulars, defense, typicalRatio, tdRate, rzOppMean, rzConversion, yardsPerAirYard, peerMeanCache: new Map() };
 }
 
 /** Average of `baselineOf` across the position's regulars (memoized per key). */

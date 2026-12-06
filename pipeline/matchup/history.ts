@@ -26,6 +26,7 @@ export interface GameLine {
     longestRec?: number;
     longestRush?: number;
     longestPass?: number;
+    airYards?: number;
   };
   pprPoints: number;
 }

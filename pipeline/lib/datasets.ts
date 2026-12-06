@@ -61,6 +61,8 @@ interface WeeklyAgg {
   longestRec: number;
   longestRush: number;
   longestPass: number;
+  /** Air yards on every target (how far downfield the throw went), caught or not. */
+  airYards: number;
   fallbackName: string;
 }
 
@@ -98,6 +100,7 @@ async function aggregatePbpSeason(season: number, force: boolean): Promise<Map<s
         longestRec: 0,
         longestRush: 0,
         longestPass: 0,
+        airYards: 0,
         fallbackName: '',
       };
       agg.set(key, row);
@@ -150,6 +153,7 @@ async function aggregatePbpSeason(season: number, force: boolean): Promise<Map<s
           r.fallbackName = record.receiver_player_name || r.fallbackName;
           r.targets += 1;
           if (inRedZone) r.rzTargets += 1;
+          r.airYards += Number(record.air_yards) || 0;
           if (record.complete_pass === '1') {
             r.receptions += 1;
             r.receivingYards += Number(record.receiving_yards) || 0;
@@ -249,6 +253,7 @@ async function buildPlayerStatsFromPbp(force: boolean): Promise<Loaded> {
         longest_rec: String(a.longestRec),
         longest_rush: String(a.longestRush),
         longest_pass: String(a.longestPass),
+        air_yards: String(a.airYards),
         fantasy_points_ppr: String(Math.round(pprPoints * 10) / 10),
       });
     }

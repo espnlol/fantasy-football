@@ -134,6 +134,24 @@ export interface ProjectionOptions {
   opponent: string;
   /** Extra carries/attempts because a teammate is out this week. */
   boost?: VolumeBoost;
+  /** 0-1: how surely the team's starting QB misses this game (Out 1, Doubtful 0.75). */
+  qbOut?: number;
+}
+
+/** Game-context multiplier for one stat: air yards (receiving yards / longest reception) and the
+ * starting QB being out (receptions). 1 when neither applies. */
+function contextMultiplier(position: Pos, stat: string, games: GameLine[], params: ModelParams, opts?: ProjectionOptions): number {
+  let m = 1;
+  const blend = params.airYardsBlend[position] ?? 0;
+  const ypay = opts?.ctx.yardsPerAirYard ?? 0;
+  if (blend > 0 && ypay > 0 && (stat === 'recYards' || stat === 'longestRec')) {
+    const air = games.reduce((t, g) => t + (g.statline.airYards ?? 0), 0);
+    const yds = games.reduce((t, g) => t + g.statline.recYards, 0);
+    if (air > 0 && yds > 0) m *= 1 - blend + blend * ((air * ypay) / yds);
+  }
+  const qbOutMult = params.qbOutReceptions[position];
+  if (qbOutMult != null && opts?.qbOut && stat === 'receptions') m *= 1 - (1 - qbOutMult) * opts.qbOut;
+  return m;
 }
 
 /**
@@ -163,7 +181,8 @@ export function projectRealStats(
       (modelBaseline(position, def, games, params, ctx) + delta) *
       Math.pow(factor, params.defenseStrength) *
       (def.weather ? windChillMult : 1) *
-      rainMultiplier(def.stat, weather ?? null);
+      rainMultiplier(def.stat, weather ?? null) *
+      contextMultiplier(position, def.stat, games, params, opts);
     const pct = def.inverted ? 100 - compositePct : compositePct;
     // With a teammate out, the range caps are measured against the bigger workload, while the
     // "recent X/gm" label keeps showing the player's own real average.

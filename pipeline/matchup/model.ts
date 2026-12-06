@@ -63,6 +63,11 @@ export interface ModelParams {
   tdModel: 'rate' | 'redZone' | 'blend';
   /** 0-1: pull of a player's own TD rate toward the position average for the anytime-TD chance. */
   tdPull: number;
+  /** 0-1 per position: how far receiving yards and longest reception move toward what the
+   * player's air yards (how far downfield he's targeted) imply at the league's yards per air yard. */
+  airYardsBlend: Partial<Record<Pos, number>>;
+  /** Multiplier on receptions when the team's starting QB is out, per position. */
+  qbOutReceptions: Partial<Record<Pos, number>>;
 }
 
 const ALL_POS: Pos[] = ['WR', 'RB', 'QB', 'TE'];
@@ -78,6 +83,8 @@ export const LEGACY_MODEL: ModelParams = {
   defenseReplacesOppThis: false,
   tdModel: 'rate',
   tdPull: 0.5,
+  airYardsBlend: {},
+  qbOutReceptions: {},
 };
 
 /** Backtest-tuned weights (December): factors that pointed the wrong way over weeks 4-13 are
@@ -104,19 +111,35 @@ export const TUNED_BASE: Omit<ModelParams, 'name'> = {
   defenseReplacesOppThis: false,
   tdModel: 'rate',
   tdPull: 0.5,
+  airYardsBlend: {},
+  qbOutReceptions: {},
+};
+
+/** The December model before the game-context study (kept so the backtest can show before/after). */
+export const VOLUME_MODEL: ModelParams = {
+  ...TUNED_BASE,
+  name: 'tuned+volume',
+  volumeRecYards: true,
+  defenseStrength: 0,
+  tdModel: 'blend',
 };
 
 /** The live model, chosen from the backtest variants (backtest.ts / backtest-compare.ts, weeks
  * 4-13): tuned weights + volume-based receiving yards beat the old model in both halves of the
  * season for QB and WR. The yards-based defense factor is built but OFF (strength 0) — stacked on
  * the tuned weights it made QB and WR projections worse. The anytime-TD chance blends the TD-rate
- * and red-zone-opportunity estimates (the best-calibrated of the three). */
+ * and red-zone-opportunity estimates (the best-calibrated of the three).
+ *
+ * Game-context study (research/context-study*.ts, weeks 4-8 vs 9-13): two factors cut misses in
+ * both halves and are on — a WR's catches drop ~8% when his starting QB is out (TEs and RBs: no
+ * reliable change), and TE receiving yards / longest catch blend 30% toward what his air yards
+ * imply. Game script (team strength gap), pace (plays run and faced) and the opponent's top
+ * cornerback being out did not improve projections and are left out. */
 export const MODEL: ModelParams = {
-  ...TUNED_BASE,
-  name: 'tuned+volume',
-  volumeRecYards: true,
-  defenseStrength: 0,
-  tdModel: 'blend',
+  ...VOLUME_MODEL,
+  name: 'tuned+volume+context',
+  airYardsBlend: { TE: 0.3 },
+  qbOutReceptions: { WR: 0.92 },
 };
 
 /** Re-weights (and drops) a result's factors per the model, then recombines the score. Injury
@@ -169,6 +192,7 @@ export function rowToGameLine(row: CsvRow): GameLine {
       longestRec: num(row, 'longest_rec') ?? 0,
       longestRush: num(row, 'longest_rush') ?? 0,
       longestPass: num(row, 'longest_pass') ?? 0,
+      airYards: num(row, 'air_yards') ?? 0,
     },
     pprPoints: num(row, 'fantasy_points_ppr') ?? 0,
   };

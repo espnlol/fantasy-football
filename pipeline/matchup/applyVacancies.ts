@@ -9,7 +9,7 @@ import { MODEL, Pos } from './model';
 import { ProjectionContext } from './projectionContext';
 import { seasonGameLog, projectRealStats, anytimeTdChance } from './realStats';
 import { CompositeResult } from './util';
-import { teamVacancyBoosts, TeammateLite } from './vacancy';
+import { startingQbOut, teamVacancyBoosts, TeammateLite } from './vacancy';
 
 interface GameLike {
   opponent: string;
@@ -19,6 +19,8 @@ interface GameLike {
   projections: unknown;
   anytimeTd?: unknown;
   vacancy?: { note: string; carries: number | null; attempts: number | null } | null;
+  /** Set on receivers whose starting QB is Out/Doubtful for this game. */
+  qbOut?: { note: string; pct: number } | null;
 }
 interface EntryLike {
   player: { gsisId: string; name: string; position: string };
@@ -42,19 +44,33 @@ export async function applyTeamVacancies(entries: EntryLike[], season: number, c
     });
   }
   const boosts = teamVacancyBoosts(lite);
+  const qb = startingQbOut(lite);
   const changed: string[] = [];
   for (const e of entries) {
     const game = e.upcomingGames[0];
     if (!game) continue;
     const boost = boosts.get(e.player.gsisId);
-    if (!boost && !game.vacancy) continue;
     const pos = e.player.position as Pos;
+    const qbMult = MODEL.qbOutReceptions[pos];
+    const qbOut = qb && qbMult != null ? qb : null;
+    if (!boost && !game.vacancy && !qbOut && !game.qbOut) continue;
+    const hadBoost = !!game.vacancy;
     const games = logs.get(e.player.gsisId)!;
-    const opts = { ctx, params: MODEL, opponent: game.opponent, boost };
+    const opts = { ctx, params: MODEL, opponent: game.opponent, boost, qbOut: qbOut?.weight ?? 0 };
     game.projections = projectRealStats(pos, games, game.recommendation.score, game.weather, opts);
     game.anytimeTd = anytimeTdChance(pos, games, game.recommendation.score, opts);
     game.vacancy = boost ? { note: boost.note, carries: boost.carries ?? null, attempts: boost.attempts ?? null } : null;
-    changed.push(`${e.player.name}: ${boost ? boost.note : 'teammate back — boost removed'}`);
+    if (qbOut && qbMult != null) {
+      const pct = Math.round((1 - qbMult) * qbOut.weight * 100);
+      game.qbOut = {
+        pct,
+        note: `${qbOut.name} (${qbOut.status}) — catches projected ${pct}% lower. In this season's games without their starting QB, WRs caught fewer passes than projected.`,
+      };
+    } else {
+      game.qbOut = null;
+    }
+    if (boost || hadBoost) changed.push(`${e.player.name}: ${boost ? boost.note : 'teammate back — boost removed'}`);
+    if (qbOut) changed.push(`${e.player.name}: starting QB ${qbOut.name} ${qbOut.status} — catches -${game.qbOut!.pct}%`);
   }
   return changed;
 }
