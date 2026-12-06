@@ -13,6 +13,7 @@ import { startingQbOut, teamVacancyBoosts, TeammateLite } from './vacancy';
 
 interface GameLike {
   opponent: string;
+  week: number;
   weather: GameWeather | null;
   injuryStatus: InjuryStatus | null;
   recommendation: CompositeResult;
@@ -43,8 +44,9 @@ export async function applyTeamVacancies(entries: EntryLike[], season: number, c
       games,
     });
   }
-  const boosts = teamVacancyBoosts(lite);
-  const qb = startingQbOut(lite);
+  const targetWeek = Math.max(0, ...entries.map((e) => e.upcomingGames[0]?.week ?? 0));
+  const boosts = teamVacancyBoosts(lite, targetWeek);
+  const qb = startingQbOut(lite, targetWeek);
   const changed: string[] = [];
   for (const e of entries) {
     const game = e.upcomingGames[0];
@@ -55,7 +57,9 @@ export async function applyTeamVacancies(entries: EntryLike[], season: number, c
     const qbOut = qb && qbMult != null ? qb : null;
     if (!boost && !game.vacancy && !qbOut && !game.qbOut) continue;
     const hadBoost = !!game.vacancy;
-    const games = logs.get(e.player.gsisId)!;
+    const allGames = logs.get(e.player.gsisId)!;
+    // A QB who already took over is projected from his games since then only.
+    const games = boost?.roleSinceWeek ? allGames.filter((g) => g.week >= boost.roleSinceWeek!) : allGames;
     const opts = { ctx, params: MODEL, opponent: game.opponent, boost, qbOut: qbOut?.weight ?? 0 };
     game.projections = projectRealStats(pos, games, game.recommendation.score, game.weather, opts);
     game.anytimeTd = anytimeTdChance(pos, games, game.recommendation.score, opts);

@@ -12,6 +12,13 @@
  *
  * Out counts fully, Doubtful at 75% (most Doubtful players sit). Applies only to the team's next
  * game — that's the week the injury report is for.
+ *
+ * The QB rule was measured on FRESH absences (the starter played in one of the two previous weeks).
+ * When the starter has already been out longer, the QB who took over has started since — adding
+ * 40% of the starter's attempts on top made those projections worse (attempts miss 11.4 -> 16.1,
+ * 23 games), while projecting him from only the games since the starter went down was best (11.2;
+ * passing yards 82 -> 58 vs the boost). So a stale absence gets that instead (`roleSinceWeek`).
+ * RBs keep the boost either way — for backs it was as good as the alternatives in both cases.
  */
 import { GameLine } from './history';
 import { recentAvg } from './model';
@@ -26,6 +33,8 @@ export const VACANCY = {
 export interface VolumeBoost {
   carries?: number;
   attempts?: number;
+  /** Project from only this player's games from this week on (a QB who has already taken over). */
+  roleSinceWeek?: number;
   /** Plain-language reason shown on the card. */
   note: string;
 }
@@ -41,9 +50,12 @@ export interface TeammateLite {
 
 const outWeight = (status: string | null) => (status === 'Out' ? 1 : status === 'Doubtful' ? VACANCY.doubtfulWeight : 0);
 const last4 = (games: GameLine[]) => [...games].sort((a, b) => a.week - b.week).slice(-4);
+const lastWeekOf = (games: GameLine[]) => Math.max(0, ...games.map((g) => g.week));
+/** Played in one of the two weeks before `targetWeek` — the backtests' "fresh absence" definition. */
+const playedRecently = (t: TeammateLite, targetWeek: number) => lastWeekOf(t.games) >= targetWeek - 2;
 
-/** Boosts for one team's players, keyed by gsisId. */
-export function teamVacancyBoosts(teammates: TeammateLite[]): Map<string, VolumeBoost> {
+/** Boosts for one team's players for its game in `targetWeek`, keyed by gsisId. */
+export function teamVacancyBoosts(teammates: TeammateLite[], targetWeek: number): Map<string, VolumeBoost> {
   const boosts = new Map<string, VolumeBoost>();
 
   // Running backs: carries.
@@ -70,16 +82,26 @@ export function teamVacancyBoosts(teammates: TeammateLite[]): Map<string, Volume
   // Quarterbacks: attempts to the next QB up (depth chart first, then recent volume).
   const qbs = teammates.filter((t) => t.position === 'QB');
   const outQbs = qbs.filter((t) => outWeight(t.status) > 0);
-  const vacatedAttempts = outQbs.reduce((s, t) => s + outWeight(t.status) * recentAvg(last4(t.games), (g) => g.statline.attempts, Infinity), 0);
-  if (vacatedAttempts >= 10) {
-    const next = qbs
-      .filter((t) => outWeight(t.status) === 0)
-      .sort((a, b) => (a.depthRank ?? 99) - (b.depthRank ?? 99) || recentAvg(b.games, (g) => g.statline.attempts) - recentAvg(a.games, (g) => g.statline.attempts))[0];
-    if (next) {
-      const extra = Math.round(vacatedAttempts * VACANCY.qbShareToBackup * 10) / 10;
+  const freshOut = outQbs.filter((t) => playedRecently(t, targetWeek));
+  const staleOut = outQbs.filter((t) => !playedRecently(t, targetWeek) && recentAvg(last4(t.games), (g) => g.statline.attempts, Infinity) >= 15);
+  const next = qbs
+    .filter((t) => outWeight(t.status) === 0)
+    .sort((a, b) => (a.depthRank ?? 99) - (b.depthRank ?? 99) || recentAvg(b.games, (g) => g.statline.attempts) - recentAvg(a.games, (g) => g.statline.attempts))[0];
+  const vacatedAttempts = freshOut.reduce((s, t) => s + outWeight(t.status) * recentAvg(last4(t.games), (g) => g.statline.attempts, Infinity), 0);
+  if (next && vacatedAttempts >= 10) {
+    const extra = Math.round(vacatedAttempts * VACANCY.qbShareToBackup * 10) / 10;
+    boosts.set(next.gsisId, {
+      attempts: extra,
+      note: `${freshOut.map((t) => `${t.name} (${t.status})`).join(', ')} — projected +${extra} pass attempts. In this season's games with the starter out, the next QB up added about 40% of the starter's attempts to his own.`,
+    });
+  } else if (next && staleOut.length) {
+    const since = Math.max(...staleOut.map((t) => lastWeekOf(t.games))) + 1;
+    const starts = next.games.filter((g) => g.week >= since && g.statline.attempts >= 10);
+    if (starts.length) {
+      const who = staleOut.map((t) => `${t.name} (${t.status}, last played week ${since - 1})`).join(', ');
       boosts.set(next.gsisId, {
-        attempts: extra,
-        note: `${outQbs.map((t) => `${t.name} (${t.status})`).join(', ')} — projected +${extra} pass attempts. In this season's games with the starter out, the next QB up added about 40% of the starter's attempts to his own.`,
+        roleSinceWeek: since,
+        note: `${who} — projected from his ${starts.length} game${starts.length === 1 ? '' : 's'} since taking over, not his backup snaps. For a QB who has already stepped in, that beat adding the starter's workload on played games.`,
       });
     }
   }
@@ -93,16 +115,14 @@ export interface QbOut {
   status: string;
 }
 
-/** The team's starting QB, if he's Out or Doubtful: the QB who played in one of the team's last
- * two games with the most pass attempts over his last 4 (15+ a game) — the same definition the
- * backtest measured the receiver effect with. */
-export function startingQbOut(teammates: TeammateLite[]): QbOut | null {
-  const teamLastWeek = Math.max(0, ...teammates.flatMap((t) => t.games.map((g) => g.week)));
+/** The team's starting QB, if he's Out or Doubtful: the QB who played in one of the two weeks
+ * before `targetWeek` with the most pass attempts over his last 4 (15+ a game) — the same
+ * definition the backtest measured the receiver effect with. */
+export function startingQbOut(teammates: TeammateLite[], targetWeek: number): QbOut | null {
   let starter: { t: TeammateLite; att: number } | null = null;
   for (const t of teammates) {
     if (t.position !== 'QB' || t.games.length === 0) continue;
-    const lastWeek = Math.max(...t.games.map((g) => g.week));
-    if (lastWeek < teamLastWeek - 1) continue;
+    if (!playedRecently(t, targetWeek)) continue;
     const att = recentAvg(last4(t.games), (g) => g.statline.attempts, Infinity);
     if (att >= 15 && (!starter || att > starter.att)) starter = { t, att };
   }
