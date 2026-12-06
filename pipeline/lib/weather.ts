@@ -59,9 +59,13 @@ async function fetchForecast(team: string, gameDateISO: string, gameTime: string
   const coords = STADIUM_COORDS[normalizeTeam(team)];
   if (!coords) return null;
 
-  const gameDate = new Date(gameDateISO + 'T12:00:00Z');
-  if (Number.isNaN(gameDate.getTime())) return null;
-  const daysOut = Math.floor((gameDate.getTime() - Date.now()) / 86_400_000);
+  // Whole calendar days from today (Eastern) to the game date — so a game later TODAY is 0 days
+  // out and keeps its forecast. (Measuring from a fixed hour dropped same-day forecasts for any
+  // refresh run after 7am ET on game day.)
+  const gameDay = Date.parse(gameDateISO + 'T00:00:00Z');
+  if (Number.isNaN(gameDay)) return null;
+  const todayISO = new Intl.DateTimeFormat('en-CA', { timeZone: SCHEDULE_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const daysOut = Math.round((gameDay - Date.parse(todayISO + 'T00:00:00Z')) / 86_400_000);
   if (daysOut < 0 || daysOut > FORECAST_HORIZON_DAYS) return null;
 
   const url =
