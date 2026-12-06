@@ -9,6 +9,9 @@
  * - Anytime TD: what share actually scored, per band of the projected chance.
  * - Pairs (same player, teammates, opponents in the same game): how often one leg "hit" (beat
  *   its typical number; for Anytime TD, scored) given the other hit, vs. its usual rate.
+ * - ratioQ: percentiles (0..100) of actual / typical number per position x stat — the page turns
+ *   a leg's line into a chance to go over (line / player's typical, looked up here). Checked out of
+ *   sample (fit weeks 4-8, scored 9-13): legs it put at 30-40% hit 35%, at 70-80% hit 75%.
  *
  * Usage: npx tsx pipeline/backtest-accuracy.ts <backtest.jsonl> <out.json> [variant]
  */
@@ -75,6 +78,8 @@ function main(): void {
       const act = set.map((r) => r.actual[stat] ?? 0);
       const miss = median(pred.map((p, i) => Math.abs(p - act[i])));
       const meanPred = pred.reduce((a, b) => a + b, 0) / pred.length;
+      const ratios = pred.map((p, i) => (p > 0 ? act[i] / p : null)).filter((x): x is number => x != null).sort((a, b) => a - b);
+      const ratioQ = SMALL_COUNTS.has(stat) || ratios.length < 30 ? null : Array.from({ length: 101 }, (_, k) => r3(ratios[Math.round((k / 100) * (ratios.length - 1))]));
       const rel = meanPred > 0 ? miss / meanPred : 1;
       const count = SMALL_COUNTS.has(stat);
       const grade = count ? 'low' : rel <= 0.25 ? 'high' : rel <= 0.4 ? 'medium' : 'low';
@@ -85,6 +90,7 @@ function main(): void {
         relMiss: r3(rel),
         grade,
         overRate: r3(act.filter((a, i) => a > pred[i]).length / set.length),
+        ratioQ,
       };
     }
   }
