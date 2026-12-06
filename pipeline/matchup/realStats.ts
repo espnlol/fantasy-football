@@ -5,6 +5,7 @@ import { coefficientOfVariation, spreadFromCv } from './volatility';
 import { GameWeather, passingEfficiencyMultiplier } from '../lib/weather';
 import { LEGACY_MODEL, ModelParams, Pos, recentAvg, rowToGameLine } from './model';
 import { ProjectionContext, TYPICAL_SHRINK_GAMES, peerMean } from './projectionContext';
+import { VolumeBoost, boostDelta } from './vacancy';
 
 export { recentAvg };
 
@@ -131,6 +132,8 @@ export interface ProjectionOptions {
   ctx: ProjectionContext;
   params: ModelParams;
   opponent: string;
+  /** Extra carries/attempts because a teammate is out this week. */
+  boost?: VolumeBoost;
 }
 
 /**
@@ -155,10 +158,18 @@ export function projectRealStats(
   return STAT_DEFS[position].map((def) => {
     const displayBaseline = recentAvg(games, def.pick);
     const factor = def.defense && defense?.[def.stat] ? defense[def.stat]!.factor : 1;
+    const delta = boostDelta(def.stat, opts?.boost, games);
     const midBaseline =
-      modelBaseline(position, def, games, params, ctx) * Math.pow(factor, params.defenseStrength) * (def.weather ? windChillMult : 1);
+      (modelBaseline(position, def, games, params, ctx) + delta) * Math.pow(factor, params.defenseStrength) * (def.weather ? windChillMult : 1);
     const pct = def.inverted ? 100 - compositePct : compositePct;
-    const p: StatProjection = projectStat(def.stat, def.label, displayBaseline, pct, spread(games, def.pick), midBaseline, undefined, slope);
+    // With a teammate out, the range caps are measured against the bigger workload, while the
+    // "recent X/gm" label keeps showing the player's own real average.
+    const p: StatProjection = projectStat(def.stat, def.label, displayBaseline + delta, pct, spread(games, def.pick), midBaseline, undefined, slope);
+    if (delta > 0) {
+      p.capBaseline = p.baseline;
+      p.baseline = roundStat(displayBaseline);
+      p.boost = roundStat(delta);
+    }
     if (def.inverted) p.inverted = true;
     if (def.typical && ctx) {
       const ratio = typicalRatioFor(position, def, games, ctx);
@@ -190,7 +201,12 @@ export function anytimeTdChance(position: Pos, games: GameLine[], compositePct: 
   const rate = (1 - params.tdPull) * recentAvg(games, tdPick) + params.tdPull * ctx.tdRate[position];
   const rzOpp = recentAvg(games, (g) => (g.statline.rzTargets ?? 0) + (g.statline.rzCarries ?? 0));
   const redZone = (0.7 * rzOpp + 0.3 * ctx.rzOppMean[position]) * ctx.rzConversion[position];
-  const lambdaBase = params.tdModel === 'rate' ? rate : params.tdModel === 'redZone' ? redZone : (rate + redZone) / 2;
+  let lambdaBase = params.tdModel === 'rate' ? rate : params.tdModel === 'redZone' ? redZone : (rate + redZone) / 2;
+  if (opts.boost?.carries) {
+    // More of the workload = proportionally more scoring chances.
+    const looks = recentAvg(games, (g) => g.statline.carries + g.statline.targets);
+    lambdaBase *= 1 + opts.boost.carries / Math.max(1, looks);
+  }
   const slope = params.slope[position];
   const lambda = lambdaBase * percentileToMultiplier(compositePct, slope);
   return { pct: Math.round((1 - Math.exp(-lambda)) * 1000) / 10, lambdaBase: Math.round(lambdaBase * 1000) / 1000, slope, model: params.tdModel };

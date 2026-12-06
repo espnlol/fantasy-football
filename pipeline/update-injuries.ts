@@ -16,6 +16,7 @@ import { getInjuryStatus, applyInjuryToResult, InjuryStatus } from './matchup/in
 import { seasonGameLog, projectRealStats, anytimeTdChance } from './matchup/realStats';
 import { MODEL } from './matchup/model';
 import { buildProjectionContext } from './matchup/projectionContext';
+import { applyTeamVacancies } from './matchup/applyVacancies';
 import { CompositeResult } from './matchup/util';
 import { GameWeather } from './lib/weather';
 
@@ -89,6 +90,13 @@ async function main(): Promise<void> {
       }
     }
 
+    // Re-run teammate-out boosts for every team: a status change on one player moves work to (or
+    // back from) his teammates.
+    const vacancyChanges = await applyTeamVacancies(entries as never, season, projCtx);
+    if (vacancyChanges.length) {
+      fileChanged = true;
+      vacancyChanges.forEach((c) => changeLines.push(`  ${file.replace('.json', '')} ${c}`));
+    }
     if (fileChanged) fs.writeFileSync(filePath, JSON.stringify(entries));
   }
 

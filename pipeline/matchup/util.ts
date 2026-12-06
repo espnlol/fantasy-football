@@ -106,6 +106,10 @@ export interface StatProjection {
    * client can recompute it after a "Compare against" swap. */
   typical?: number;
   typicalRatio?: number;
+  /** Extra amount added because a teammate is out (matchup/vacancy.ts), and the baseline the
+   * range caps were measured against once that's included. */
+  boost?: number;
+  capBaseline?: number;
 }
 
 // Counting stats in the tens/hundreds (yards, attempts, carries) read as fake-precise shown to two

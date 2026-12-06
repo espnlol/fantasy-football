@@ -29,6 +29,7 @@ import { seasonGameLog, caliberMetric, projectRealStats, anytimeTdChance, Anytim
 import { MODEL, Pos, applyModelWeights } from './matchup/model';
 import { buildProjectionContext, peerMean, ProjectionContext } from './matchup/projectionContext';
 import { buildTeamRedZoneTotals, redZoneProfile, RedZoneProfile, TeamRedZoneTotals } from './matchup/redZone';
+import { applyTeamVacancies } from './matchup/applyVacancies';
 import { comparisonPlayersVsOpponent, ComparisonPlayer } from './matchup/comparisonPlayers';
 import { buildVolatilityContext, volatilityRead, VolatilityContext, VolatilityRead } from './matchup/volatility';
 
@@ -65,6 +66,8 @@ interface GameCard extends Omit<FullReport, 'recommendation'> {
   projections: ReturnType<typeof projectRealStats>;
   /** WR/TE/RB: chance of scoring at least one TD. */
   anytimeTd: AnytimeTd | null;
+  /** Set on the next game when a teammate's absence shifts work to this player. */
+  vacancy?: { note: string; carries: number | null; attempts: number | null } | null;
   comparisonPlayers: ComparisonPlayer[];
 }
 
@@ -215,6 +218,12 @@ async function main(): Promise<void> {
     }
   }
   process.stdout.write('\n');
+
+  // Teammates ruled out this week: shift their workload to the players left (vacancy.ts).
+  for (const [team, entries] of byTeam) {
+    const changed = await applyTeamVacancies(entries, season, projCtx);
+    changed.forEach((c) => console.log(`[${team}] ${c}`));
+  }
 
   // League-wide red-zone leaderboard: every active-roster WR/RB/QB/TE with a red-zone look this
   // season — not only the players with a full prediction card (those need 3+ games). Ranked within
