@@ -32,6 +32,7 @@ import { buildTeamRedZoneTotals, redZoneProfile, RedZoneProfile, TeamRedZoneTota
 import { applyTeamVacancies } from './matchup/applyVacancies';
 import { comparisonPlayersVsOpponent, ComparisonPlayer } from './matchup/comparisonPlayers';
 import { buildVolatilityContext, volatilityRead, VolatilityContext, VolatilityRead } from './matchup/volatility';
+import { writeLeaders } from './build-leaders';
 
 const OUT_DIR = path.join(__dirname, '..', 'public', 'player-data');
 const TRACKED_POSITIONS = ['WR', 'RB', 'QB', 'TE'];
@@ -301,6 +302,8 @@ async function main(): Promise<void> {
     excluded,
   };
   fs.writeFileSync(path.join(OUT_DIR, 'index.json'), JSON.stringify(index));
+  const leaderCount = writeLeaders(OUT_DIR);
+  console.log(`leaders.json: ${leaderCount} players`);
 
   console.log(
     `Done: ${players.length - failed - excluded}/${players.length} players (${excluded} excluded: no games left or too few games played, ${failed} failed). Wrote ${teams.length} team files (${(totalBytes / 1024 / 1024).toFixed(1)} MB total) to ${OUT_DIR}`,

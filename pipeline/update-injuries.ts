@@ -19,6 +19,7 @@ import { buildProjectionContext } from './matchup/projectionContext';
 import { applyTeamVacancies } from './matchup/applyVacancies';
 import { CompositeResult } from './matchup/util';
 import { GameWeather } from './lib/weather';
+import { isTeamFile, writeLeaders } from './build-leaders';
 
 const DATA_DIR = path.join(__dirname, '..', 'public', 'player-data');
 
@@ -51,7 +52,8 @@ async function main(): Promise<void> {
   console.log(`Refreshing injury statuses for the ${season} season (as of week ${currentWk})...`);
 
   const projCtx = await buildProjectionContext(season);
-  const files = fs.readdirSync(DATA_DIR).filter((f) => f.endsWith('.json') && f !== 'index.json');
+  // Team files only (index.json, redzone.json and leaders.json are not lists of players).
+  const files = fs.readdirSync(DATA_DIR).filter(isTeamFile);
   let checked = 0;
   let changed = 0;
   const changeLines: string[] = [];
@@ -100,6 +102,7 @@ async function main(): Promise<void> {
     if (fileChanged) fs.writeFileSync(filePath, JSON.stringify(entries));
   }
 
+  writeLeaders(DATA_DIR);
   console.log(`Checked ${checked} upcoming game cards. ${changed} injury status change(s):`);
   if (changeLines.length === 0) console.log('  (none — injury reports unchanged since the last check)');
   changeLines.forEach((line) => console.log(`  ${line}`));
