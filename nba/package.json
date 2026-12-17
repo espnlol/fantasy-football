@@ -1,0 +1,22 @@
+{
+  "name": "nba-scouting-report",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A local, no-hosting player-matchup scouting tool for the NBA: predicts how a player will perform against a specific opponent from real stats, never a single opaque score. Same pattern as the NHL scouting-report project.",
+  "scripts": {
+    "generate-grid-data": "tsx pipeline/generate-grid-data.ts",
+    "typecheck": "tsc --noEmit -p pipeline/tsconfig.json",
+    "generate-predictor-data": "tsx pipeline/generate-predictor-data.ts",
+    "backtest": "tsx pipeline/predictor/backtest.ts",
+    "accuracy": "tsx pipeline/predictor/accuracy.ts"
+  },
+  "dependencies": {
+    "hyparquet": "^1.34.1",
+    "hyparquet-compressors": "^1.1.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.4",
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.2"
+  }
+}

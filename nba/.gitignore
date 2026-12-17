@@ -1,0 +1,5 @@
+node_modules
+.cache
+public/grid-data
+*.tsbuildinfo
+public/predictor-data
